@@ -51,8 +51,8 @@ services:
     build: ./neushare-ai
     container_name: neushare-ai
     environment:
-      # 主后端地址：变量名沿用 JAVA_BACKEND_URL 以兼容既有配置
-      JAVA_BACKEND_URL: http://backend:8080
+      # 主后端地址（旧的 JAVA_BACKEND_URL 仍兼容，但已改用 BACKEND_URL）
+      BACKEND_URL: http://backend:8080
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
       MYSQL_HOST: db
       MYSQL_PORT: "3306"

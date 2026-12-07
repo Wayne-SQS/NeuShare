@@ -1,8 +1,7 @@
 """Configuration loaded from environment / .env.
 
-JWT_SECRET must match the Java backend's ${JWT_SECRET} at runtime so tokens
-issued by Java can be validated here. A dev fallback is provided for local
-demos; override via env for production.
+JWT_SECRET must match the main FastAPI backend's value at runtime so tokens
+issued there validate here. There is no fallback: a missing secret fails startup.
 """
 import os
 import logging
@@ -59,8 +58,9 @@ class Settings:
     mysql_password = _get("MYSQL_PASSWORD", "")
     mysql_db = _get("MYSQL_DB", "neushare")
 
-    # ---- 主后端（resource search tool）。Java 后端已于 2026-11-18 退役，端口仍是 8080 ----
-    java_backend_url = _get("JAVA_BACKEND_URL", "http://localhost:8080").rstrip("/")
+    # ---- 主后端地址（search_resources 工具用）。Java 后端已于 2026-11-18 退役，
+    #      端口仍是 8080。旧的 JAVA_BACKEND_URL 仍兼容，新配置请用 BACKEND_URL。 ----
+    backend_url = (_get("BACKEND_URL") or _get("JAVA_BACKEND_URL", "http://localhost:8080")).rstrip("/")
 
     # ---- Service ----
     ai_service_port = int(_get("AI_SERVICE_PORT", "8000"))

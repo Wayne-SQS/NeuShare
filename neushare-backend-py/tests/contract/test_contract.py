@@ -1,8 +1,9 @@
-"""Golden contract tests: every read-only case must match the Java baseline.
+"""Golden contract tests: every read-only case must match the captured baseline.
 
-The baseline in ``golden/golden.json`` is captured from the reference Java
-backend with ``tools/capture_golden.py``. Replaying it needs a backend whose
-database is in seed state.
+The baseline in ``golden/golden.json`` was captured from the retired Java backend
+and is kept as a frozen oracle: the current Python backend must still answer
+identically. Re-baseline with ``tools/capture_golden.py`` only when a contract
+change is intentional. Replaying needs a backend whose database is in seed state.
 
 Environment variables:
     CONTRACT_BASE_URL     backend under test (default http://127.0.0.1:8080)

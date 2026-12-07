@@ -31,10 +31,10 @@ def retrieve_notes(query: str, k: int = 4) -> str:
 def search_resources(keyword: str, limit: int = 5) -> str:
     """在 NeuShare 平台搜索相关学习资源，用于推荐给用户。参数 keyword 为搜索关键词。"""
     resources = []
-    # 1) Try Java backend real-time search; graceful fallback if unavailable
+    # 1) 实时调用主后端搜索；主后端不可用时降级到向量库结果
     try:
         r = httpx.get(
-            f"{settings.java_backend_url}/api/resource/search",
+            f"{settings.backend_url}/api/resource/search",
             params={"keyword": keyword, "pageSize": limit, "pageNum": 1},
             timeout=3.0,
         )

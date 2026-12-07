@@ -41,7 +41,9 @@ class Settings:
     redis_url = _get("REDIS_URL", "")
 
     # ---- Uploads ----
-    upload_path = _get("UPLOAD_PATH", "uploads")
+    # 默认与 neushare-ai 的 UPLOADS_DIR 指向同一目录（仓库根 uploads/），
+    # 否则本地跑两个服务时会各写各的：主后端存的文件 AI 侧读不到。
+    upload_path = _get("UPLOAD_PATH", "../uploads")
 
     # ---- CORS ----
     cors_origins = [o.strip() for o in _get("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]

@@ -36,9 +36,10 @@ def page_window(page_num: Optional[int] = None, page_size: Optional[int] = None)
         page_size = 10
 
     if page_size == 0:
-        # Bug-for-bug with Java: the reference backend answers 200/{"code":500}. A real
-        # client never sends 0, so keeping parity is cheaper than special-casing the
-        # frontend. TODO: switch to "参数格式错误：pageSize" once Java is decommissioned.
+        # Bug-for-bug with the retired Java backend: it answered 200/{"code":500}
+        # because it divided by zero while computing pages. The behaviour is kept
+        # deliberately — tests/contract/golden/golden.json pins it and no real client
+        # sends pageSize=0. Revisit only together with a re-captured baseline.
         raise BusinessException("系统异常，请稍后重试")
 
     if page_size < 0:

@@ -44,10 +44,6 @@ async def close_redis():
         _redis = None
 
 
-def get_redis():
-    return _redis
-
-
 async def cache_get(key: str):
     r = _redis
     if r is None:
@@ -64,17 +60,6 @@ async def cache_set(key: str, value, ttl: int = 300) -> bool:
         return False
     try:
         await r.setex(key, ttl, value if isinstance(value, str) else str(value))
-        return True
-    except Exception:  # noqa: BLE001
-        return False
-
-
-async def cache_delete(key: str) -> bool:
-    r = _redis
-    if r is None:
-        return False
-    try:
-        await r.delete(key)
         return True
     except Exception:  # noqa: BLE001
         return False

@@ -1,11 +1,12 @@
 """Capture a golden contract baseline from a running backend.
 
 Usage (from neushare-backend-py/):
-    .venv/Scripts/python.exe tools/capture_golden.py --base http://127.0.0.1:8081 --label java
+    .venv/Scripts/python.exe tools/capture_golden.py --base http://127.0.0.1:8080 --label python
 
-The Java backend is the reference implementation: run this against it once,
-commit ``tests/contract/golden/golden.json``, and from then on the Python
-backend can be validated long after the Java service is gone.
+``tests/contract/golden/golden.json`` was originally captured from the Java
+backend while it was still the reference implementation. That service is retired
+(2026-11-18), so this tool now re-baselines from whatever backend is running —
+point it at the current Python service when an intentional contract change is made.
 """
 from __future__ import annotations
 
@@ -26,8 +27,8 @@ from tests.contract.replay import Backend, run_case  # noqa: E402
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base", default="http://127.0.0.1:8081")
-    parser.add_argument("--label", default="java")
+    parser.add_argument("--base", default="http://127.0.0.1:8080")
+    parser.add_argument("--label", default="python")
     parser.add_argument("--out", default=str(ROOT / "tests/contract/golden/golden.json"))
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
