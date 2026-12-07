@@ -1,11 +1,12 @@
 """Resource read queries — raw SQL replicating ResourceMapper.xml exactly.
 
-Column list, joins, WHERE conditions, ORDER BY and LIMIT all mirror the Java
-mapper so responses (field names, sort order) are byte-identical.
+Column list, joins, WHERE conditions, ORDER BY and LIMIT all mirror the retired
+Java mapper so responses (field names, sort order) stay byte-identical, which is
+what the frozen golden baseline pins.
 """
+import logging
 import uuid
 from pathlib import Path
-from typing import Optional
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +18,8 @@ from app.utils.paging import page_window
 from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.utils.common import fmt_dt, file_exists
+
+log = logging.getLogger(__name__)
 
 _ALLOWED_EXT = {
     "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "txt", "md", "csv",
@@ -176,8 +179,10 @@ def _safe_delete_physical(content_url):
         target.relative_to(upload_dir)
         if target.is_file():
             target.unlink()
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001
+        # 物理文件删不掉不能阻断数据库删除（否则用户删不掉资源、越删越乱），
+        # 但必须留痕 —— 静默 pass 只会攒出一堆查不到的孤儿文件。
+        log.warning("删除物理文件失败 content_url=%s: %s", content_url, e)
 
 
 def _norm_tags(val):

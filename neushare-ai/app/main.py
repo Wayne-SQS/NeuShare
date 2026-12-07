@@ -2,7 +2,6 @@
 import json
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
 from typing import Optional
 
 from fastapi import FastAPI, Header, HTTPException
@@ -20,13 +19,10 @@ from app.agent.graph import drop_thread, thread_id_for
 from app.memory import extract as memory_extract
 from app.memory import store as memory_store
 from app.schemas import ChatRequest, ConversationCreate, MemoryCreate, MemoryUpdate
+from app.utils import fmt_dt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("main")
-
-
-def _fmt(dt: Optional[datetime]) -> str:
-    return dt.strftime("%Y-%m-%d %H:%M:%S") if dt else ""
 
 
 @asynccontextmanager
@@ -96,7 +92,7 @@ def list_conversations(authorization: Optional[str] = Header(None)):
         return {
             "code": 0,
             "data": [
-                {"id": c.id, "title": c.title, "updated_at": _fmt(c.updated_at)}
+                {"id": c.id, "title": c.title, "updated_at": fmt_dt(c.updated_at)}
                 for c in rows
             ],
         }
@@ -140,7 +136,7 @@ def list_messages(cid: int, authorization: Optional[str] = Header(None)):
                     "content": m.content,
                     "sources": m.sources,
                     "resources": m.resources,
-                    "created_at": _fmt(m.created_at),
+                    "created_at": fmt_dt(m.created_at),
                 }
                 for m in rows
             ],

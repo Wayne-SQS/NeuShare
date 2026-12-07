@@ -428,7 +428,8 @@ const exampleQuestions = [
 
 function formatTime(s) {
   if (!s) return ''
-  return String(s).slice(5, 16) // MM-DD HH:MM
+  // 后端时间统一为 ISO 形态（2026-12-07T18:30:00），先把 T 换成空格再截 MM-DD HH:MM
+  return String(s).replace('T', ' ').slice(5, 16)
 }
 
 // 安全的轻量 Markdown：先转义 HTML，再处理 **粗体** 与 `行内代码`，换行靠 white-space: pre-wrap

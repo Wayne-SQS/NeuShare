@@ -5,6 +5,8 @@ Difference from resource comments (CommentServiceImpl):
   - deleted children are NOT pruned (the tree keeps soft-deleted nodes so the
     conversation structure stays intact; content is replaced by "该评论已被删除")
 """
+import logging
+
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -12,6 +14,8 @@ from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.services.comment_service import _build_tree
 from app.utils.common import fmt_dt
+
+log = logging.getLogger(__name__)
 
 _SELECT = "pc.id, pc.post_id, pc.user_id, pc.content, pc.parent_id, pc.deleted, pc.create_time, u.nickname, u.avatar_url"
 _FROM = " FROM post_comment pc LEFT JOIN user u ON pc.user_id = u.id"
@@ -89,8 +93,10 @@ async def delete(db, id_, user_id, role):
             text("UPDATE post SET comment_count = comment_count - 1 WHERE id = :pid AND comment_count > 0"),
             {"pid": c["post_id"]},
         )
-    except Exception:
-        pass  # 计数校准失败不影响删除（对齐 Java）
+    except Exception as e:  # noqa: BLE001
+        # 计数递减失败不能影响删除本身（MySQL 是语句级容错，事务仍可提交），
+        # 但必须留痕：否则 comment_count 会静默漂移，只能等每日校准兜底。
+        log.warning("post.comment_count 递减失败 post_id=%s: %s", c["post_id"], e)
     await db.commit()
 
 

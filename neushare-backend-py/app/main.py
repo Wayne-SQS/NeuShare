@@ -1,12 +1,14 @@
 """FastAPI application entrypoint for the NeuShare Python backend (port 8080).
 
-Replaces the Spring Boot backend with a 100% API-compatible FastAPI service.
-Port 8080 is intentional: it matches the original Java port so the Vue frontend
-and HarmonyOS client BASE_URL need no changes, and avoids neushare-ai's 8000.
+This is the only backend: the Spring Boot service was retired on 2026-11-18.
+Port 8080 is kept because the Vue frontend, the HarmonyOS client and the AI
+service all point at it (and neushare-ai already owns 8000). The response shape
+is pinned by the frozen contract baseline in ``tests/contract/golden``.
 """
+import asyncio
 import logging
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +20,7 @@ from app.core.exceptions import (BusinessException, UnauthorizedException,
 from app.core.security import decode_token, extract_bearer
 from app.db.session import verify_connection
 from app.db import redis as redis_db
+from app.tasks import counter_calibration
 from app.api.v1 import (
     resource as resource_router,
     category as category_router,
@@ -45,7 +48,17 @@ async def lifespan(app: FastAPI):
     log.info("starting neushare-backend-py on port %s", settings.port)
     await verify_connection()
     await redis_db.init_redis()
+    # 每日计数校准：后台睡到设定时点再跑，不阻塞启动，也不影响请求路径。
+    calib_task = None
+    if settings.counter_calibration_enabled:
+        calib_task = asyncio.create_task(counter_calibration.daily_loop())
+    else:
+        log.info("计数校准已关闭（COUNTER_CALIBRATION_ENABLED=false）")
     yield
+    if calib_task is not None:
+        calib_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await calib_task
     log.info("neushare-backend-py shutting down")
     await redis_db.close_redis()
 

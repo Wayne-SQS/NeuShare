@@ -1,5 +1,6 @@
-"""NeuShare backend (FastAPI) — Python rewrite replacing the Spring Boot backend.
+"""NeuShare 主后端（FastAPI, :8080）—— 当前唯一后端。
 
-API contract is kept 100% identical to the Java version so the Vue frontend and
-HarmonyOS client require zero changes.
+Spring Boot 版已于 2026-11-18 退役并从仓库删除，响应形状由
+``tests/contract/golden/golden.json`` 这份冻结的契约基准看守，
+所以前端与 HarmonyOS/Android 客户端都不需要跟着改。
 """

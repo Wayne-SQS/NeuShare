@@ -295,7 +295,21 @@ httpClient.del<T>('/api/resource/delete/' + id);
 - 帖子标签/图片/文件: JSON 字符串需前端 `JSON.parse()`（如 `"[\"AI\",\"课程\"]"`）
 - 帖子作者: `authorNickname`, `authorAvatarUrl`, `authorCollege`
 
-### 5. 鸿蒙端特殊约定
+### 5. 时间格式：两个服务必须一致
+
+所有返回给客户端的时间字段统一为 **`%Y-%m-%dT%H:%M:%S`**（ISO 风格、秒级、不带时区）：
+
+| 位置 | 实现 |
+|---|---|
+| 主后端 | `app/utils/common.py` 的 `fmt_dt` |
+| AI 服务 | `app/utils.py` 的 `fmt_dt`（**只此一处，不要再各写一份 `strftime`**）|
+| Web 前端 | `formatTime()` 用 `String(s).replace('T', ' ').slice(5, 16)` |
+
+> 历史坑：AI 服务曾用空格分隔（`2026-12-07 10:00:00`），主后端用 `T`。
+> 同一份前端要兼容两种形态，`new Date(str)` 解析空格版在部分浏览器上会失败。
+> 改时间格式前先想清楚客户端（含安卓端）怎么解析。
+
+### 6. 鸿蒙端特殊约定
 
 - **响应式必须用 `window` API**：`window.getWindowSize()` 取初始尺寸 + `mediaQuery` 监听变化。不能用 `display.isFoldable()` / `display.getDefaultDisplaySync()` ——它们在非折叠屏模拟器上不可靠
 - **点击热区 ≥ 40vp**：所有可交互元素满足最小触控区域
@@ -496,8 +510,11 @@ httpClient.del<T>('/api/resource/delete/' + id);
 - **密码/JWT**：`DB_PASSWORD`、`JWT_SECRET` 全部从 `.env` 读（`app/core/config.py`），不入库
 - **CORS**：由 `CORS_ORIGINS` 白名单控制（默认仅 `http://localhost:3000`），不使用通配符 `*`
 - **计数冗余字段**：`like_count` / `favorite_count` / `comment_count` / `follower_count` 等在业务操作里实时原子更新
-  > ⚠️ 原 Java 版另有「每日 03:00 定时校准」任务，**未移植**到 Python 后端。
-  > 若线上出现计数漂移，需自补（MySQL Event 或外部定时任务），不要以为它还在跑。
+- **每日计数校准**：`app/tasks/counter_calibration.py`，每天 `COUNTER_CALIBRATION_HOUR`（默认 03:00）把
+  11 个可由明细表推导的计数列按真实行数重算一遍，兜住异常/手工改库造成的漂移。
+  `view_count` 没有明细表、无法重算，不参与校准。
+  可 `COUNTER_CALIBRATION_ENABLED=false` 关闭；手动跑一次：`python -m app.tasks.counter_calibration --once`
+  （这是原 Java 后端 `@Scheduled(cron = "0 0 3 * * ?")` 的等价物，迁移时曾漏掉）
 - **分类层级**：`category` 表增加 `parent_id` 支持父子分类
 - **HttpClient 401**：Promise 锁替代 boolean 标志，防止并发 401 多次跳转；错误信息在跳转后保留
 - **帖子评论计数**：删除评论时原子递减 `comment_count`（`post_comment_service.py`）

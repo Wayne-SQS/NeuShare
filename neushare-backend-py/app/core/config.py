@@ -57,6 +57,10 @@ class Settings:
     # ---- Service ----
     port = int(_get("PORT", "8080"))
 
+    # ---- 计数校准（原 Java @Scheduled 定时任务的等价物，见 app/tasks/counter_calibration.py）----
+    counter_calibration_enabled = _get("COUNTER_CALIBRATION_ENABLED", "true").lower() == "true"
+    counter_calibration_hour = int(_get("COUNTER_CALIBRATION_HOUR", "3"))
+
     def validate(self) -> None:
         if not self.jwt_secret:
             raise RuntimeError(

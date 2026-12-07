@@ -18,6 +18,7 @@ from sqlalchemy import or_
 from app.config import settings
 from app.db.models import AiUserMemory
 from app.db.session import SessionLocal
+from app.utils import fmt_dt
 
 CATEGORIES = ("goal", "preference", "progress", "fact")
 
@@ -36,10 +37,6 @@ MAX_CONTENT_LEN = 500
 
 def _norm(content: str) -> str:
     return (content or "").strip()
-
-
-def _fmt(dt) -> str:
-    return dt.strftime("%Y-%m-%d %H:%M:%S") if dt else ""
 
 
 def list_memories(user_id, *, category=None, keyword=None, enabled_only=False, limit=200):
@@ -66,8 +63,8 @@ def list_memories(user_id, *, category=None, keyword=None, enabled_only=False, l
                 "content": r.content,
                 "enabled": bool(r.enabled),
                 "source_conversation_id": r.source_conversation_id,
-                "created_at": _fmt(r.created_at),
-                "updated_at": _fmt(r.updated_at),
+                "created_at": fmt_dt(r.created_at),
+                "updated_at": fmt_dt(r.updated_at),
             }
             for r in rows
         ]

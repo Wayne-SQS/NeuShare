@@ -1,9 +1,9 @@
-"""Replay engine shared by the golden capture, the diff tool and pytest."""
+"""Replay engine shared by the golden capture and pytest (the diff tool is gone)."""
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import httpx
 

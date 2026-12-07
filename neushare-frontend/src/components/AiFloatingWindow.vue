@@ -466,7 +466,8 @@ async function send(text) {
 
 function formatTime(s) {
   if (!s) return ''
-  return String(s).slice(5, 16)
+  // 后端时间统一为 ISO 形态（2026-12-07T18:30:00），先把 T 换成空格再截 MM-DD HH:MM
+  return String(s).replace('T', ' ').slice(5, 16)
 }
 
 function renderContent(text) {
