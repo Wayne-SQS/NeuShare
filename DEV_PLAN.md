@@ -2,6 +2,9 @@
 
 > 最后更新：2026-06-14
 
+> ⚠️ **有进行中的任务**：LangChain 1.x 迁移 + 跨会话长期记忆（Store 方案）。
+> 断点、已完成项、下一步命令见 [`NEXT_TASK.md`](./NEXT_TASK.md)。
+
 ---
 
 ## 已完成 ✓
@@ -86,6 +89,20 @@
 
 ---
 
+### 阶段九：AI 服务升级（LangChain 1.x + 跨会话记忆）✓
+- [x] `graph.py` 迁移到 LangChain 1.x（`create_react_agent` → `create_agent`、`AgentState` 换源、callable prompt → `dynamic_prompt` 中间件）
+- [x] `requirements.txt` 统一到最新版（Python 3.14 + langchain 1.x / langgraph 1.x）
+- [x] 跨会话长期记忆：MySQL 表 `ai_user_memory` + 每轮召回注入 system prompt + 响应后后台提取
+- [x] 记忆 CRUD 接口（GET/POST/PATCH/DELETE `/ai/memory`）
+- [x] 设置页「AI 记忆」管理 UI（分类筛选 + 搜索 + 内联编辑 + 停用开关 + 删除 + 一键清空）
+- [x] 测试：34 passed（含 11 个记忆单测）
+
+---
+
 ## 待开发
 
-（暂无新计划，根据需求迭代）
+- [ ] **文件存储迁移阿里云 OSS**（先服务端中转，后 STS 直传/事件回调）
+      详见 [docs/06-文件存储迁移OSS计划.md](docs/06-文件存储迁移OSS计划.md)
+- [ ] BYOK 落到 AI 服务（后端 `/api/ai/config/internal` 已存在，AI 侧还没读）
+- [ ] 会话压缩状态透出到前端 stats 条（`summary_chars` / `compacted` 已返回）
+- [ ] 同一会话并发请求加锁

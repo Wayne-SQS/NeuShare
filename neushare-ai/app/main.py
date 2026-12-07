@@ -16,7 +16,10 @@ from app.db.session import SessionLocal
 from app.middleware.ratelimit import is_allowed
 from app.ingestion import builder
 from app.agent import stream as agent_stream
-from app.schemas import ChatRequest, ConversationCreate
+from app.agent.graph import drop_thread, thread_id_for
+from app.memory import extract as memory_extract
+from app.memory import store as memory_store
+from app.schemas import ChatRequest, ConversationCreate, MemoryCreate, MemoryUpdate
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("main")
@@ -47,7 +50,8 @@ app = FastAPI(title="NeuShare AI Service", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    # 从 env 读（默认仍是本地 3000），部署到域名时不必改代码
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -151,8 +155,15 @@ def delete_conversation(cid: int, authorization: Optional[str] = Header(None)):
     db = SessionLocal()
     try:
         conv = _own_conversation(db, cid, user["userId"])
+        # 级联删除：ai_message 没有外键约束，不显式删就会留下孤儿消息，
+        # 越积越多还会让回收的 id 与旧消息撞上。
+        db.query(AiMessage).filter(AiMessage.conversation_id == cid).delete(
+            synchronize_session=False
+        )
         db.delete(conv)
         db.commit()
+        # 同步清掉 checkpoint 线程：会话删了，图状态也不该留
+        drop_thread(user["userId"], cid)
         return {"code": 0, "data": True}
     finally:
         db.close()
@@ -175,17 +186,6 @@ def _get_or_create_conversation(db, user_id: int, conversation_id: Optional[int]
     return conv
 
 
-def _recent_history(db, cid: int, limit: int = 6) -> list:
-    rows = (
-        db.query(AiMessage)
-        .filter(AiMessage.conversation_id == cid)
-        .order_by(AiMessage.id.desc())
-        .limit(limit)
-        .all()
-    )
-    return [{"role": m.role, "content": m.content} for m in reversed(rows)]
-
-
 @app.post("/ai/chat")
 async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
     """Non-streaming chat for testing / fallback."""
@@ -197,14 +197,33 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
     try:
         conv = _get_or_create_conversation(db, user["userId"], body.conversation_id, body.question)
         cid = conv.id
+        # 本轮序号：DB 里该会话已有的 user 消息数 + 1（历史内容由 checkpointer 恢复）
+        turn = (
+            db.query(AiMessage)
+            .filter(AiMessage.conversation_id == cid, AiMessage.role == "user")
+            .count()
+            + 1
+        )
+        thread_id = thread_id_for(user["userId"], cid)
+        # 跨会话长期记忆：每轮召回该用户的稳定偏好，注入 system prompt
+        memory_text = memory_store.recall_text(user["userId"])
         db.add(AiMessage(conversation_id=cid, role="user", content=body.question))
         db.commit()
-        history = _recent_history(db, cid)
     finally:
         db.close()
 
-    full, sources, resources, web_sources, notice = "", [], [], [], ""
-    async for etype, payload in agent_stream.stream_answer(body.question, history, body.resource_id):
+    full, sources, resources, web_sources, notice, stats = "", [], [], [], "", {}
+    async for etype, payload in agent_stream.stream_answer(
+        body.question,
+        None,
+        body.resource_id,
+        thinking=body.thinking,
+        reasoning_effort=body.reasoning_effort,
+        turn=turn,
+        thread_id=thread_id,
+        command=body.command,
+        memory_text=memory_text,
+    ):
         if etype == "token":
             full += payload
         elif etype == "sources":
@@ -215,6 +234,8 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
             web_sources = payload
         elif etype == "notice":
             notice = payload
+        elif etype == "stats":
+            stats = payload
         elif etype == "error":
             return JSONResponse({"code": 500, "message": payload, "data": None}, 500)
 
@@ -232,9 +253,12 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
         db.commit()
     finally:
         db.close()
+    # 回答已落库，后台提取本轮值得长期记住的信息（不阻塞响应）
+    memory_extract.schedule_extract(user["userId"], cid, body.question, full)
     return {"code": 0, "data": {"conversation_id": cid, "content": full,
                                 "sources": sources, "resources": resources,
-                                "web_sources": web_sources, "notice": notice}}
+                                "web_sources": web_sources, "notice": notice,
+                                "stats": stats}}
 
 
 @app.post("/ai/chat/stream")
@@ -247,9 +271,18 @@ async def chat_stream(body: ChatRequest, authorization: Optional[str] = Header(N
     try:
         conv = _get_or_create_conversation(db, user["userId"], body.conversation_id, body.question)
         cid = conv.id
+        # 本轮序号 + 会话线程键：历史由 checkpointer 按 thread_id 恢复
+        turn = (
+            db.query(AiMessage)
+            .filter(AiMessage.conversation_id == cid, AiMessage.role == "user")
+            .count()
+            + 1
+        )
+        thread_id = thread_id_for(user["userId"], cid)
+        # 跨会话长期记忆：每轮召回该用户的稳定偏好，注入 system prompt
+        memory_text = memory_store.recall_text(user["userId"])
         db.add(AiMessage(conversation_id=cid, role="user", content=body.question))
         db.commit()
-        history = _recent_history(db, cid)
     finally:
         db.close()
 
@@ -257,11 +290,23 @@ async def chat_stream(body: ChatRequest, authorization: Optional[str] = Header(N
         full, sources, resources = "", [], []
         try:
             async for etype, payload in agent_stream.stream_answer(
-                body.question, history, body.resource_id
+                body.question,
+                None,
+                body.resource_id,
+                thinking=body.thinking,
+                reasoning_effort=body.reasoning_effort,
+                turn=turn,
+                thread_id=thread_id,
+                command=body.command,
+                memory_text=memory_text,
             ):
                 if etype == "token":
                     full += payload
                     yield f"event: token\ndata: {json.dumps({'delta': payload}, ensure_ascii=False)}\n\n"
+                elif etype == "reasoning":
+                    yield f"event: reasoning\ndata: {json.dumps({'delta': payload}, ensure_ascii=False)}\n\n"
+                elif etype == "stats":
+                    yield f"event: stats\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
                 elif etype == "sources":
                     sources = payload
                     yield f"event: sources\ndata: {json.dumps({'sources': payload}, ensure_ascii=False)}\n\n"
@@ -293,12 +338,74 @@ async def chat_stream(body: ChatRequest, authorization: Optional[str] = Header(N
                 log.exception("save assistant message failed: %s", e)
             finally:
                 db2.close()
+            # 整轮结束：后台提取长期记忆（answer 为空时 schedule_extract 内部会跳过）
+            memory_extract.schedule_extract(user["userId"], cid, body.question, full)
 
     return StreamingResponse(
         event_gen(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
+
+
+# ---------------- memory（跨会话长期记忆）----------------
+
+@app.get("/ai/memory")
+def list_memory(
+    category: Optional[str] = None,
+    keyword: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+):
+    """列出当前用户的所有记忆，供设置页展示/编辑。"""
+    user = _require_user(authorization)
+    rows = memory_store.list_memories(
+        user["userId"], category=category or None, keyword=keyword or None
+    )
+    return {"code": 0, "data": rows}
+
+
+@app.post("/ai/memory")
+def create_memory(body: MemoryCreate, authorization: Optional[str] = Header(None)):
+    """手动新增一条记忆（用户在设置页自己写）。"""
+    user = _require_user(authorization)
+    mid = memory_store.add_memory(user["userId"], body.category, body.content)
+    if not mid:
+        return JSONResponse({"code": 400, "message": "内容不能为空", "data": None}, 400)
+    return {"code": 0, "data": {"id": mid}}
+
+
+@app.patch("/ai/memory/{memory_id}")
+def patch_memory(
+    memory_id: int, body: MemoryUpdate, authorization: Optional[str] = Header(None)
+):
+    """修改内容 / 分类 / 启用状态。"""
+    user = _require_user(authorization)
+    ok = memory_store.update_memory(
+        user["userId"],
+        memory_id,
+        content=body.content,
+        category=body.category,
+        enabled=body.enabled,
+    )
+    if not ok:
+        raise HTTPException(status_code=404, detail="记忆不存在或内容为空")
+    return {"code": 0, "data": None}
+
+
+@app.delete("/ai/memory/{memory_id}")
+def remove_memory(memory_id: int, authorization: Optional[str] = Header(None)):
+    user = _require_user(authorization)
+    if not memory_store.delete_memory(user["userId"], memory_id):
+        raise HTTPException(status_code=404, detail="记忆不存在")
+    return {"code": 0, "data": None}
+
+
+@app.delete("/ai/memory")
+def clear_memory(authorization: Optional[str] = Header(None)):
+    """一键清空当前用户的全部记忆。"""
+    user = _require_user(authorization)
+    n = memory_store.clear_memories(user["userId"])
+    return {"code": 0, "data": {"deleted": n}}
 
 
 # ---------------- admin ----------------

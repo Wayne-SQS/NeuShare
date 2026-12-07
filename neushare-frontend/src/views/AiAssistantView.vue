@@ -159,6 +159,39 @@
                     </div>
                   </div>
                 </div>
+
+                <!-- 联网来源：与站内来源分渠道展示 -->
+                <div v-if="m.webSources && m.webSources.length" class="attach-block">
+                  <div class="attach-title">
+                    <el-icon><Link /></el-icon> 联网来源
+                  </div>
+                  <div class="source-list">
+                    <a
+                      v-for="(w, i) in m.webSources"
+                      :key="i"
+                      class="source-item clickable"
+                      :href="w.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <div class="source-head">
+                        <el-icon class="source-icon"><Link /></el-icon>
+                        <span class="source-title">{{ w.title || w.url }}</span>
+                        <el-icon class="source-arrow"><TopRight /></el-icon>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+
+                <div v-if="m.notice" class="msg-notice">⚠ {{ m.notice }}</div>
+
+                <div v-if="m.reasoning" class="reasoning-block">
+                  <div class="reasoning-head" @click="toggleReasoning(idx)">
+                    <el-icon><CaretRight /></el-icon>
+                    <span>思考过程</span>
+                  </div>
+                  <pre v-show="expandedReasoning[idx]" class="reasoning-text">{{ m.reasoning }}</pre>
+                </div>
               </div>
             </div>
           </div>
@@ -167,14 +200,54 @@
 
       <!-- 输入框 -->
       <div class="composer">
+        <!-- 快捷指令面板：输入 / 开头时出现 -->
+        <div v-if="cmdMatches.length" class="cmd-panel">
+          <button
+            v-for="(c, i) in cmdMatches"
+            :key="c.name"
+            class="cmd-item"
+            :class="{ active: i === cmdIndex }"
+            type="button"
+            @click="pickCommand(c)"
+          >
+            <span class="cmd-name">{{ c.name }}</span>
+            <span class="cmd-desc">{{ c.desc }}</span>
+          </button>
+        </div>
+        <!-- 工具条：思考模式开关 + 运行时状态 -->
+        <div class="composer-toolbar">
+          <button
+            class="think-toggle"
+            :class="{ active: thinking }"
+            type="button"
+            :disabled="streaming"
+            :title="thinking ? '已开启深度思考，回答更准但更慢' : '开启后模型先推理再回答'"
+            @click="thinking = !thinking"
+          >
+            <el-icon><MagicStick /></el-icon>
+            <span>{{ thinking ? '深度思考' : '普通模式' }}</span>
+          </button>
+          <select
+            v-if="thinking"
+            v-model="reasoningEffort"
+            class="effort-select"
+            :disabled="streaming"
+            title="思考强度"
+          >
+            <option value="low">低</option>
+            <option value="high">高</option>
+            <option value="max">最大</option>
+          </select>
+          <span v-if="statsText" class="stats-text" :title="statsText">{{ statsText }}</span>
+        </div>
         <div class="composer-inner">
           <textarea
             v-model="input"
             class="composer-input"
             rows="1"
             :disabled="streaming"
-            placeholder="输入你的问题，Enter 发送，Shift+Enter 换行"
-            @keydown.enter.exact.prevent="send()"
+            placeholder="输入问题，Enter 发送；输入 / 查看快捷指令"
+            @keydown="onKeydown"
           ></textarea>
           <button
             class="send-btn"
@@ -193,7 +266,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -204,6 +277,7 @@ import {
   chatStream
 } from '@/api/ai'
 import { getResourceDetail } from '@/api/resource'
+import { filterCommands, parseCommand } from '@/utils/aiCommands'
 
 const route = useRoute()
 const router = useRouter()
@@ -220,6 +294,130 @@ const contextResourceId = ref(null)
 const contextResourceTitle = ref('')
 
 const messagesEl = ref(null)
+
+// ---------- 思考模式 / 运行时状态 ----------
+const thinking = ref(false)
+const reasoningEffort = ref('high')
+const lastStats = ref(null)
+const notice = ref('')
+const expandedReasoning = ref({})
+
+const statsText = computed(() => {
+  const s = lastStats.value
+  if (!s) return ''
+  const parts = []
+  if (s.turn) parts.push(`第 ${s.turn} 轮`)
+  if (s.context_messages) {
+    const tok = s.context_tokens_est ? ` / ~${s.context_tokens_est} tok` : ''
+    parts.push(`上下文 ${s.context_messages} 条${tok}`)
+  }
+  if (s.has_usage && (s.input_tokens || s.output_tokens)) {
+    parts.push(`本次 ${s.input_tokens}→${s.output_tokens} tok`)
+  }
+  if (s.reasoning_effort && s.thinking) parts.push(`思考 ${s.reasoning_effort}`)
+  return parts.join(' · ')
+})
+
+function toggleReasoning(idx) {
+  expandedReasoning.value = {
+    ...expandedReasoning.value,
+    [idx]: !expandedReasoning.value[idx]
+  }
+}
+
+// ---------- 快捷指令 ----------
+const cmdIndex = ref(0)
+const cmdMatches = computed(() => filterCommands(input.value))
+
+function onKeydown(e) {
+  const list = cmdMatches.value
+  if (list.length) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      cmdIndex.value = (cmdIndex.value + 1) % list.length
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      cmdIndex.value = (cmdIndex.value - 1 + list.length) % list.length
+      return
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      pickCommand(list[cmdIndex.value])
+      return
+    }
+    if (e.key === 'Escape') {
+      input.value = ''
+      return
+    }
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    send()
+  }
+}
+
+function pickCommand(cmd) {
+  cmdIndex.value = 0
+  if (cmd.type === 'local') {
+    runLocal(cmd)
+    return
+  }
+  input.value = cmd.name + ' '
+}
+
+function runLocal(cmd) {
+  switch (cmd.action) {
+    case 'help':
+      input.value = '/'
+      break
+    case 'new':
+      handleNewChat()
+      input.value = ''
+      break
+    case 'clear':
+      input.value = ''
+      break
+    case 'thinking':
+      thinking.value = !thinking.value
+      input.value = ''
+      break
+    case 'fullscreen':
+      ElMessage.info('已经在专注模式页面')
+      break
+  }
+}
+
+async function runSemantic(cmd, arg) {
+  if (cmd.command === 'resource') {
+    const m = String(arg || '').match(/^(\d+)\s*([\s\S]*)$/)
+    if (!m) {
+      ElMessage.warning('用法：/资料 <ID> [问题]，例如 /资料 42 讲讲重点')
+      return
+    }
+    const id = Number(m[1])
+    contextResourceId.value = id
+    contextResourceTitle.value = `资料 #${id}`
+    const rest = (m[2] || '').trim()
+    if (rest) {
+      input.value = ''
+      await send(rest)
+    }
+    return
+  }
+  if (cmd.command === 'compact') {
+    input.value = ''
+    await send('压缩当前会话上下文', { command: 'compact' })
+    return
+  }
+  if (!arg) {
+    input.value = cmd.name + ' '
+    return
+  }
+  input.value = ''
+  await send(arg, { command: cmd.command })
+}
 
 const exampleQuestions = [
   '伴随矩阵的秩有什么性质？',
@@ -285,7 +483,12 @@ async function selectConversation(id) {
       role: m.role,
       content: m.content || '',
       sources: m.sources ? parseJson(m.sources) : [],
-      resources: m.resources ? parseJson(m.resources) : []
+      resources: m.resources ? parseJson(m.resources) : [],
+      // 历史消息不落 web_sources / stats（表里没存），给默认值保持渲染一致
+      webSources: [],
+      reasoning: '',
+      notice: '',
+      stats: null
     }))
     jumpToBottom()
   } catch (e) {
@@ -342,7 +545,7 @@ function clearContext() {
 }
 
 // ---------- 发送 ----------
-async function send(text) {
+async function send(text, options = {}) {
   if (streaming.value) return
   const question = (text != null ? text : input.value).trim()
   if (!question) return
@@ -361,9 +564,20 @@ async function send(text) {
   }
 
   const userMsg = { role: 'user', content: question }
-  const aiMsg = { role: 'assistant', content: '', sources: [], resources: [] }
-  messages.value.push(userMsg, aiMsg)
+  const aiMsg = {
+    role: 'assistant',
+    content: '',
+    sources: [],
+    resources: [],
+    webSources: [],
+    reasoning: '',
+    notice: '',
+    stats: null
+  }
+  const isCompact = options.command === 'compact'
+  if (!isCompact) messages.value.push(userMsg, aiMsg)
   streaming.value = true
+  notice.value = ''
   jumpToBottom()
 
   try {
@@ -371,13 +585,31 @@ async function send(text) {
       question,
       conversation_id: currentId.value,
       resource_id: contextResourceId.value || undefined,
+      thinking: thinking.value,
+      reasoning_effort: thinking.value ? reasoningEffort.value : undefined,
+      command: options.command || undefined,
       onToken: (delta) => {
         aiMsg.content += delta
         autoScroll()
       },
+      onReasoning: (delta) => {
+        aiMsg.reasoning += delta
+      },
+      onStats: (s) => {
+        lastStats.value = s
+        aiMsg.stats = s
+      },
       onSources: (src) => {
         aiMsg.sources = src || []
         autoScroll()
+      },
+      onWebSources: (src) => {
+        aiMsg.webSources = src || []
+        autoScroll()
+      },
+      onNotice: (msg) => {
+        aiMsg.notice = msg || ''
+        notice.value = msg || ''
       },
       onResources: (res) => {
         aiMsg.resources = res || []
@@ -389,6 +621,15 @@ async function send(text) {
     })
     // 后端可能用首条问题更新了会话标题，刷新列表
     await loadConversations()
+    if (options.command === 'compact') {
+      if (lastStats.value?.compacted) {
+        ElMessage.success(
+          `上下文已压缩，摘要 ${lastStats.value.summary_chars || 0} 字`
+        )
+      } else {
+        ElMessage.info('当前会话没有可压缩的上下文')
+      }
+    }
   } catch (e) {
     if (!aiMsg.error) aiMsg.error = e?.message || '发送失败'
   } finally {
@@ -1035,6 +1276,126 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- 快捷指令面板 ---------- */
+.cmd-panel {
+  margin-bottom: 8px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow);
+}
+.cmd-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-item.active,
+.cmd-item:hover {
+  background: var(--info-bg);
+}
+.cmd-name {
+  font-weight: var(--font-semibold);
+  color: var(--accent);
+  font-size: 13px;
+}
+.cmd-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---------- 思考开关 / 状态条 ---------- */
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 8px;
+  flex-wrap: wrap;
+}
+.think-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+.think-toggle.active {
+  border-color: var(--accent);
+  background: var(--info-bg);
+  color: var(--accent);
+}
+.think-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.effort-select {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  padding: 2px 4px;
+}
+.stats-text {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 降级提示 / 思考过程 ---------- */
+.msg-notice {
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: var(--warning-bg, #fff7e6);
+  color: var(--warning-text, #ad6800);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+.reasoning-block {
+  margin-top: 8px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.reasoning-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.reasoning-text {
+  margin: 0;
+  padding: 6px 10px 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+  font-family: inherit;
 }
 
 /* ---------- 输入框 ---------- */

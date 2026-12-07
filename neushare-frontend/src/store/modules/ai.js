@@ -64,8 +64,37 @@ export const useAiStore = defineStore('ai', () => {
   const contextResourceId = ref(null)
   const contextResourceTitle = ref('')
 
+  // ---------- 运行时状态（后端 stats 事件）----------
+  // 每轮都由后端推两次：开始（上下文规模）与结束（真实 token 用量）
+  const lastStats = ref(null)
+  // 最近一次降级提示（联网不可用等），面板底部常驻展示
+  const notice = ref('')
+
+  // ---------- 思考模式 ----------
+  // 关闭时用 deepseek-flash 非思考模式，最快；打开走 CoT，更慢更准
+  const thinking = ref(false)
+  const reasoningEffort = ref('high')
+  const reasoningContent = ref('') // 本轮思考过程（thinking=true 时才有）
+
   // 悬浮按钮活动提示：流式生成中高亮
   const hasActivity = computed(() => streaming.value)
+
+  // 状态条文案：第 N 轮 · 上下文 M 条 / ~X tok · 本次 Y tok
+  const statsText = computed(() => {
+    const s = lastStats.value
+    if (!s) return ''
+    const parts = []
+    if (s.turn) parts.push(`第 ${s.turn} 轮`)
+    if (s.context_messages) {
+      const tok = s.context_tokens_est ? ` / ~${s.context_tokens_est} tok` : ''
+      parts.push(`上下文 ${s.context_messages} 条${tok}`)
+    }
+    if (s.has_usage && (s.input_tokens || s.output_tokens)) {
+      parts.push(`本次 ${s.input_tokens}→${s.output_tokens} tok`)
+    }
+    if (s.reasoning_effort && s.thinking) parts.push(`思考 ${s.reasoning_effort}`)
+    return parts.join(' · ')
+  })
 
   // ---------- 生命周期 ----------
   async function init() {
@@ -136,7 +165,12 @@ export const useAiStore = defineStore('ai', () => {
         role: m.role,
         content: m.content || '',
         sources: parseJson(m.sources),
-        resources: parseJson(m.resources)
+        resources: parseJson(m.resources),
+        // 历史消息不落 web_sources / stats（表里没存），给默认值保持渲染一致
+        webSources: [],
+        reasoning: '',
+        notice: '',
+        stats: null
       }))
     } catch (e) {
       error.value = friendlyError(e, '加载消息失败')
@@ -185,7 +219,7 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   // ---------- 发送 ----------
-  async function send(text) {
+  async function send(text, options = {}) {
     if (streaming.value) return
     const question = (text != null ? text : '').trim()
     if (!question) return
@@ -203,9 +237,22 @@ export const useAiStore = defineStore('ai', () => {
     }
 
     const userMsg = { role: 'user', content: question }
-    const aiMsg = { role: 'assistant', content: '', sources: [], resources: [] }
-    messages.value.push(userMsg, aiMsg)
+    const aiMsg = {
+      role: 'assistant',
+      content: '',
+      sources: [],
+      resources: [],
+      webSources: [],
+      reasoning: '',
+      notice: '',
+      stats: null
+    }
+    // /压缩 不产生对话气泡：它只触发一次归纳压缩，由 stats 反馈结果
+    const isCompact = options.command === 'compact'
+    if (!isCompact) messages.value.push(userMsg, aiMsg)
     streaming.value = true
+    reasoningContent.value = ''
+    notice.value = ''
 
     // 通知视图滚到底部（组件通过 watch streaming/messages 触发）
     scrollSignal.value++
@@ -215,13 +262,32 @@ export const useAiStore = defineStore('ai', () => {
         question,
         conversation_id: currentId.value,
         resource_id: contextResourceId.value || undefined,
+        thinking: thinking.value,
+        reasoning_effort: thinking.value ? reasoningEffort.value : undefined,
+        command: options.command || undefined,
         onToken: (delta) => {
           aiMsg.content += delta
           scrollSignal.value++
         },
+        onReasoning: (delta) => {
+          aiMsg.reasoning += delta
+          reasoningContent.value = aiMsg.reasoning
+        },
+        onStats: (s) => {
+          lastStats.value = s
+          aiMsg.stats = s
+        },
         onSources: (src) => {
           aiMsg.sources = src || []
           scrollSignal.value++
+        },
+        onWebSources: (src) => {
+          aiMsg.webSources = src || []
+          scrollSignal.value++
+        },
+        onNotice: (msg) => {
+          aiMsg.notice = msg || ''
+          notice.value = msg || ''
         },
         onResources: (res) => {
           aiMsg.resources = res || []
@@ -233,6 +299,16 @@ export const useAiStore = defineStore('ai', () => {
       })
       // 后端可能用首条问题更新了会话标题，刷新列表
       await loadConversations()
+      // /压缩 的结果通过 stats 反馈，不产生气泡
+      if (options.command === 'compact') {
+        if (lastStats.value?.compacted) {
+          ElMessage.success(
+            `上下文已压缩，摘要 ${lastStats.value.summary_chars || 0} 字`
+          )
+        } else {
+          ElMessage.info('当前会话没有可压缩的上下文')
+        }
+      }
     } catch (e) {
       if (!aiMsg.error) aiMsg.error = friendlyChatError(e?.message) || '发送失败'
     } finally {
@@ -258,6 +334,13 @@ export const useAiStore = defineStore('ai', () => {
     contextResourceTitle,
     scrollSignal,
     error,
+    // runtime stats / 思考模式
+    lastStats,
+    statsText,
+    notice,
+    thinking,
+    reasoningEffort,
+    reasoningContent,
     // getters
     hasActivity,
     // actions

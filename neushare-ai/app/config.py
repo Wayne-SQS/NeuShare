@@ -34,7 +34,14 @@ class Settings:
     # ---- LLM (DeepSeek) ----
     deepseek_api_key = _get("DEEPSEEK_API_KEY", "")
     deepseek_base_url = _get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    deepseek_model = _get("DEEPSEEK_MODEL", "deepseek-chat")
+    deepseek_model = _get("DEEPSEEK_MODEL", "deepseek-flash")
+
+    # ---- 思考模式（DeepSeek OpenAI 格式：extra_body={"thinking": {"type": ...}}）----
+    # 思考模式默认开启、effort 默认 high，且不支持 temperature。
+    # 这里默认关闭，由前端每轮显式选择，避免每轮都付 CoT 的延迟与费用。
+    deepseek_thinking_default = _get("DEEPSEEK_THINKING_DEFAULT", "false").lower() == "true"
+    # low / high / max（服务端会把 minimal/medium 等映射到三档）
+    deepseek_reasoning_effort = _get("DEEPSEEK_REASONING_EFFORT", "high")
 
     # ---- Embedding ----
     embedding_provider = _get("EMBEDDING_PROVIDER", "local")
@@ -60,6 +67,22 @@ class Settings:
     vectorstore_dir = str((BASE_DIR / _get("VECTORSTORE_DIR", "./vectorstore")).resolve())
     uploads_dir = str((BASE_DIR / _get("UPLOADS_DIR", "../uploads")).resolve())
     rate_limit_per_minute = int(_get("RATE_LIMIT_PER_MINUTE", "10"))
+    # 前端 dev 端口是 3000（vite.config.js），允许用 env 覆盖部署域名
+    cors_origins = _get(
+        "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    )
+
+    # ---- 跨会话长期记忆 ----
+    # 总开关：关掉后既不召回也不提取（历史数据保留，随时可再打开）
+    memory_enabled = _get("MEMORY_ENABLED", "true").lower() == "true"
+    # 单独关提取：每轮少一次 LLM 调用，但仍保留召回
+    memory_extract_enabled = _get("MEMORY_EXTRACT_ENABLED", "true").lower() == "true"
+    # 每轮注入 system prompt 的记忆条数上限
+    memory_recall_limit = int(_get("MEMORY_RECALL_LIMIT", "8"))
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [x.strip() for x in self.cors_origins.split(",") if x.strip()]
 
     @property
     def mysql_url(self) -> str:

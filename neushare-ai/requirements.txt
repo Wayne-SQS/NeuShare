@@ -1,31 +1,30 @@
-# NeuShare AI Service dependencies (Python 3.11)
-# Locked versions to avoid LangChain 1.x API breakage (use LangGraph route).
+# NeuShare AI Service dependencies
+# 2026-11 起统一到最新版：Python 3.14 + LangChain 1.x / LangGraph 1.x，不再锁 0.3。
+# 原则：只锁大版本上限（防止未来 2.x 破坏性变更），补丁版本交给 pip 解析。
+# 安装：python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 
 # ---- Web ----
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-python-dotenv==1.0.1
+fastapi>=0.115,<1
+uvicorn[standard]>=0.34
+python-dotenv>=1.0
 
 # ---- Auth / DB ----
-PyJWT==2.10.1
-SQLAlchemy==2.0.36
-PyMySQL==1.1.1
+PyJWT>=2.10
+SQLAlchemy>=2.0
+PyMySQL>=1.1
 
 # ---- HTTP ----
-httpx==0.28.1
+httpx>=0.28
 
-# ---- LangChain ecosystem (0.3.x line, ranges let pip pick compatible patches) ----
-langchain>=0.3.20,<0.4
-langchain-core>=0.3.41,<0.4
-langchain-openai>=0.2.14,<0.3
-langgraph>=0.2.74,<0.3
-langchain-community>=0.3.20,<0.4
-langchain-text-splitters>=0.3.6,<0.4
+# ---- LangChain 生态（1.x 线）----
+langchain>=1.4,<2
+langchain-core>=1.6,<2
+langchain-openai>=1.6,<2
+langgraph>=1.2,<2
+langchain-community>=0.4
+langchain-text-splitters>=1.0
 
-# ---- Vector store ----
-faiss-cpu==1.9.0
-
-# ---- Embedding (reuses system torch; Chinese model BAAI/bge-small-zh-v1.5) ----
-sentence-transformers==3.4.1
-
-# 取优合并：联网检索走 httpx 直调 REST，无需额外 SDK；保留降级链
+# ---- 向量检索 ----
+# 注意：faiss-cpu 官方 wheel 对 Python 版本敏感，装不上时 pip 会回退源码编译
+faiss-cpu>=1.13
+sentence-transformers>=5.0

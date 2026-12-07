@@ -51,15 +51,36 @@ export const getMessages = (conversationId) =>
 export const deleteConversation = (conversationId) =>
   aiRequest.delete(`/conversations/${conversationId}`).then((r) => r.data)
 
+// ---------------- 跨会话长期记忆 ----------------
+// 记忆是用户级而非会话级：这里所有接口都只操作当前登录用户自己的记录
+export const getMemories = (params = {}) =>
+  aiRequest.get('/memory', { params }).then((r) => r.data)
+
+export const createMemory = (category, content) =>
+  aiRequest.post('/memory', { category, content }).then((r) => r.data)
+
+export const updateMemory = (id, patch) =>
+  aiRequest.patch(`/memory/${id}`, patch).then((r) => r.data)
+
+export const deleteMemory = (id) => aiRequest.delete(`/memory/${id}`).then((r) => r.data)
+
+export const clearMemories = () => aiRequest.delete('/memory').then((r) => r.data)
+
 // ---------------- 流式聊天（SSE） ----------------
 /**
  * @param {Object} opts
  * @param {string} opts.question
  * @param {number} [opts.conversation_id]
  * @param {number} [opts.resource_id]  当前查看的资料，agent 优先围绕它检索
+ * @param {boolean} [opts.thinking]    是否开启 DeepSeek 思考模式（更慢更准）
+ * @param {string} [opts.reasoning_effort] low / high / max
  * @param {(delta:string)=>void} [opts.onToken]
- * @param {(sources:Array)=>void} [opts.onSources]
+ * @param {(delta:string)=>void} [opts.onReasoning] 思考过程增量（thinking=true 时）
+ * @param {(sources:Array)=>void} [opts.onSources] 站内笔记来源
+ * @param {(sources:Array)=>void} [opts.onWebSources] 联网网页来源
  * @param {(resources:Array)=>void} [opts.onResources]
+ * @param {(stats:Object)=>void} [opts.onStats] 运行时状态：轮次/上下文/token
+ * @param {(msg:string)=>void} [opts.onNotice] 降级提示（联网不可用等）
  * @param {(msg:string)=>void} [opts.onError]
  * @param {(conversationId:number)=>void} [opts.onDone]
  * @returns {Promise<number>} resolve 为 conversation_id
@@ -69,6 +90,9 @@ export function chatStream(opts) {
     const body = { question: opts.question }
     if (opts.conversation_id) body.conversation_id = Number(opts.conversation_id)
     if (opts.resource_id) body.resource_id = Number(opts.resource_id)
+    body.thinking = !!opts.thinking
+    if (opts.reasoning_effort) body.reasoning_effort = opts.reasoning_effort
+    if (opts.command) body.command = opts.command
 
     const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' }
     const token = localStorage.getItem('token')
@@ -95,8 +119,16 @@ export function chatStream(opts) {
       }
       if (event === 'token') {
         opts.onToken && opts.onToken(data && data.delta != null ? data.delta : '')
+      } else if (event === 'reasoning') {
+        opts.onReasoning && opts.onReasoning(data && data.delta != null ? data.delta : '')
+      } else if (event === 'stats') {
+        opts.onStats && opts.onStats(data || {})
       } else if (event === 'sources') {
         opts.onSources && opts.onSources((data && data.sources) || [])
+      } else if (event === 'web_sources') {
+        opts.onWebSources && opts.onWebSources((data && data.sources) || [])
+      } else if (event === 'notice') {
+        opts.onNotice && opts.onNotice((data && data.message) || '')
       } else if (event === 'resources') {
         opts.onResources && opts.onResources((data && data.resources) || [])
       } else if (event === 'error') {

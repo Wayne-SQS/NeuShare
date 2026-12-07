@@ -183,6 +183,37 @@
                     </div>
                   </div>
                 </div>
+
+                <!-- 联网来源：与站内来源分渠道展示 -->
+                <div v-if="m.webSources && m.webSources.length" class="attach-block">
+                  <div class="attach-title"><el-icon><Link /></el-icon> 联网来源</div>
+                  <div class="source-list">
+                    <a
+                      v-for="(w, i) in m.webSources"
+                      :key="i"
+                      class="source-item clickable"
+                      :href="w.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <div class="source-head">
+                        <el-icon class="source-icon"><Link /></el-icon>
+                        <span class="source-title">{{ w.title || w.url }}</span>
+                        <el-icon class="source-arrow"><TopRight /></el-icon>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+
+                <div v-if="m.notice" class="msg-notice">⚠ {{ m.notice }}</div>
+
+                <div v-if="m.reasoning" class="reasoning-block">
+                  <div class="reasoning-head" @click="toggleReasoning(idx)">
+                    <el-icon><CaretRight /></el-icon>
+                    <span>思考过程</span>
+                  </div>
+                  <pre v-show="expandedReasoning[idx]" class="reasoning-text">{{ m.reasoning }}</pre>
+                </div>
               </div>
             </div>
           </div>
@@ -190,14 +221,54 @@
 
         <!-- 输入框 -->
         <div class="composer">
+          <!-- 快捷指令面板：输入 / 开头时出现 -->
+          <div v-if="cmdMatches.length" class="cmd-panel">
+            <button
+              v-for="(c, i) in cmdMatches"
+              :key="c.name"
+              class="cmd-item"
+              :class="{ active: i === cmdIndex }"
+              type="button"
+              @click="pickCommand(c)"
+            >
+              <span class="cmd-name">{{ c.name }}</span>
+              <span class="cmd-desc">{{ c.desc }}</span>
+            </button>
+          </div>
+          <!-- 工具条：思考模式开关 + 运行时状态 -->
+          <div class="composer-toolbar">
+            <button
+              class="think-toggle"
+              :class="{ active: ai.thinking }"
+              type="button"
+              :disabled="ai.streaming"
+              :title="ai.thinking ? '已开启深度思考，回答更准但更慢' : '开启后模型先推理再回答'"
+              @click="ai.thinking = !ai.thinking"
+            >
+              <el-icon><MagicStick /></el-icon>
+              <span>{{ ai.thinking ? '深度思考' : '普通模式' }}</span>
+            </button>
+            <select
+              v-if="ai.thinking"
+              v-model="ai.reasoningEffort"
+              class="effort-select"
+              :disabled="ai.streaming"
+              title="思考强度"
+            >
+              <option value="low">低</option>
+              <option value="high">高</option>
+              <option value="max">最大</option>
+            </select>
+            <span v-if="ai.statsText" class="stats-text" :title="ai.statsText">{{ ai.statsText }}</span>
+          </div>
           <div class="composer-inner">
             <textarea
               v-model="input"
               class="composer-input"
               rows="1"
               :disabled="ai.streaming"
-              placeholder="输入问题，Enter 发送"
-              @keydown.enter.exact.prevent="send()"
+              placeholder="输入问题，Enter 发送；输入 / 查看指令"
+              @keydown="onKeydown"
             ></textarea>
             <button
               class="send-btn"
@@ -216,10 +287,11 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/modules/user'
 import { useAiStore } from '@/store/modules/ai'
+import { filterCommands, parseCommand } from '@/utils/aiCommands'
 
 const route = useRoute()
 const router = useRouter()
@@ -228,6 +300,110 @@ const ai = useAiStore()
 
 const input = ref('')
 const messagesEl = ref(null)
+// 思考过程折叠状态（按消息下标）
+const expandedReasoning = ref({})
+
+// ---------- 快捷指令 ----------
+const cmdIndex = ref(0)
+const cmdMatches = computed(() => filterCommands(input.value))
+
+function onKeydown(e) {
+  const list = cmdMatches.value
+  if (list.length) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      cmdIndex.value = (cmdIndex.value + 1) % list.length
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      cmdIndex.value = (cmdIndex.value - 1 + list.length) % list.length
+      return
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      pickCommand(list[cmdIndex.value])
+      return
+    }
+    if (e.key === 'Escape') {
+      input.value = ''
+      return
+    }
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    send()
+  }
+}
+
+function pickCommand(cmd) {
+  cmdIndex.value = 0
+  if (cmd.type === 'local') {
+    runLocal(cmd)
+    return
+  }
+  // 语义指令先把名字补全到输入框，等待用户补参数
+  input.value = cmd.name + ' '
+}
+
+function runLocal(cmd) {
+  switch (cmd.action) {
+    case 'help':
+      input.value = '/'
+      break
+    case 'new':
+      ai.newChat()
+      input.value = ''
+      break
+    case 'clear':
+      input.value = ''
+      break
+    case 'thinking':
+      ai.thinking = !ai.thinking
+      input.value = ''
+      break
+    case 'fullscreen':
+      ai.hide()
+      router.push('/ai')
+      break
+  }
+}
+
+async function runSemantic(cmd, arg) {
+  if (cmd.command === 'resource') {
+    const m = String(arg || '').match(/^(\d+)\s*([\s\S]*)$/)
+    if (!m) {
+      ai.notice = '用法：/资料 <ID> [问题]，例如 /资料 42 讲讲重点'
+      return
+    }
+    const id = Number(m[1])
+    await ai.openWithContext(id, `资料 #${id}`)
+    const rest = (m[2] || '').trim()
+    if (rest) {
+      input.value = ''
+      await ai.send(rest)
+    }
+    return
+  }
+  if (cmd.command === 'compact') {
+    input.value = ''
+    await ai.send('压缩当前会话上下文', { command: 'compact' })
+    return
+  }
+  if (!arg) {
+    input.value = cmd.name + ' '
+    return
+  }
+  input.value = ''
+  await ai.send(arg, { command: cmd.command })
+}
+
+function toggleReasoning(idx) {
+  expandedReasoning.value = {
+    ...expandedReasoning.value,
+    [idx]: !expandedReasoning.value[idx]
+  }
+}
 
 const exampleQuestions = [
   '伴随矩阵的秩有什么性质？',
@@ -270,11 +446,22 @@ function goFullscreen() {
   router.push('/ai')
 }
 
-function send(text) {
-  const question = (text != null ? text : input.value).trim()
-  if (!question || ai.streaming) return
+async function send(text) {
+  const raw = (text != null ? text : input.value).trim()
+  if (!raw || ai.streaming) return
+
+  const parsed = parseCommand(raw)
+  if (parsed) {
+    if (parsed.cmd.type === 'local') {
+      runLocal(parsed.cmd)
+      return
+    }
+    await runSemantic(parsed.cmd, parsed.arg)
+    return
+  }
+
   input.value = ''
-  ai.send(question)
+  ai.send(raw)
 }
 
 function formatTime(s) {
@@ -1003,6 +1190,126 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- 快捷指令面板 ---------- */
+.cmd-panel {
+  margin-bottom: 6px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow);
+}
+.cmd-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-item.active,
+.cmd-item:hover {
+  background: var(--info-bg);
+}
+.cmd-name {
+  font-weight: var(--font-semibold);
+  color: var(--accent);
+  font-size: 12px;
+}
+.cmd-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ---------- 思考开关 / 状态条 ---------- */
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 6px;
+  flex-wrap: wrap;
+}
+.think-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+.think-toggle.active {
+  border-color: var(--accent);
+  background: var(--info-bg);
+  color: var(--accent);
+}
+.think-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.effort-select {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  padding: 2px 4px;
+}
+.stats-text {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 降级提示 / 思考过程 ---------- */
+.msg-notice {
+  margin-top: 6px;
+  padding: 5px 8px;
+  background: var(--warning-bg, #fff7e6);
+  color: var(--warning-text, #ad6800);
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+}
+.reasoning-block {
+  margin-top: 6px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.reasoning-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.reasoning-text {
+  margin: 0;
+  padding: 6px 8px 8px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow: auto;
+  font-family: inherit;
 }
 
 /* ---------- 输入框 ---------- */

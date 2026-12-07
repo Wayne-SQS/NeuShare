@@ -14,22 +14,23 @@ os.environ.pop("TAVILY_API_KEY", None)
 from app.agent import guardrails  # noqa: E402
 
 
-def test_no_key_never_invents_results():
+def test_no_key_never_invents_results(monkeypatch):
+    # 必须用 monkeypatch 局部删：app.config 的 load_dotenv 会把真实 .env 灌进
+    # os.environ，模块级的 pop 会被后续 import 覆盖，测试就真的联网了。
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setenv("MOCK_MODE", "false")
     out = guardrails.web_search("2027 考研 408 大纲")
     assert out["mode"] == "unavailable"
     assert out["results"] == []
     assert "不要编造" in out["note"]
 
 
-def test_mock_mode_uses_placeholder_and_labels_it():
-    os.environ["MOCK_MODE"] = "true"
-    try:
-        out = guardrails.web_search("任意问题")
-        assert out["mode"] == "mock"
-        assert all("example.com" in r["url"] for r in out["results"])
-        assert "演示数据" in out["note"]
-    finally:
-        os.environ["MOCK_MODE"] = "false"
+def test_mock_mode_uses_placeholder_and_labels_it(monkeypatch):
+    monkeypatch.setenv("MOCK_MODE", "true")
+    out = guardrails.web_search("任意问题")
+    assert out["mode"] == "mock"
+    assert all("example.com" in r["url"] for r in out["results"])
+    assert "演示数据" in out["note"]
 
 
 def test_system_prompt_forbids_fabrication_and_separates_channels():
