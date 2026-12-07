@@ -1,12 +1,16 @@
 # NeuShare 后端 Python 化迁移计划（路线 A：FastAPI 完全替换）
 
-> 版本：v1.5 ｜ 日期：2026-11-17 ｜ 状态：实施中（阶段 0–4 已完成；M0 黄金基准 + M2 契约修复完成，只读 89/89、全量 147/147 一致；阶段 5、7 待做）
+> 版本：v1.6 ｜ 日期：2026-12-07 ｜ 状态：**已完成**（2026-11-18 起 Java 后端已从仓库删除，Python 成为唯一后端）
 > 背景：基于上一轮代码审查发现的高并发问题，决定用 Python（FastAPI 异步生态）重写现有 Spring Boot 后端，保持 API 契约不变，前端与鸿蒙端零改动。
 > v1.1 变更：补充 `neushare-ai`（已落地的 LangChain + FastAPI AI 微服务，见 `fix/phase2-audit` 分支）与新 Python 后端的对接清单，避免迁移后 AI 服务失联。
 > v1.2 变更：新增第十一章——为 `neushare-ai` 增加『用户自带 API Key + 充值余额』门禁（演示版），解决所有用户白嫖服务端 DeepSeek 额度的问题。
 > v1.3 变更：阶段 0–4 落地完成（含 19 个管理员接口），新增「实施进度」章节记录实测证据。
 > v1.4 变更：新增 M0「契约黄金基准」——把"契约一致"从读代码推断升级为实跑比对（Java 8081 vs Python 8082），暴露 8 类真实差异，详见 `neushare-backend-py/tests/contract/FINDINGS.md`。
 > v1.5 变更：M2 第一轮修复完成（F1–F8 全部落地），复测只读 89/89、全量 147/147 一致、Java 自检 89/89。
+> v1.6 变更：阶段 5（灰度切换）与阶段 7（下线 Java）**没有做灰度**，由
+> `84a2acb refactor!: 下线 Java 后端，Python 成为唯一后端` 一次性完成 —— Java 目录直接删除，
+> 契约一致性由冻结的 golden 基准继续看守（`tests/contract/golden/golden.json`）。
+> 本文档自此转为**历史设计参考**，当前实现细节以根目录 [`AGENTS.md`](../AGENTS.md) 为准。
 
 ---
 

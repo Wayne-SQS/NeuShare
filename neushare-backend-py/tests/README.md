@@ -9,7 +9,7 @@
 | `contract/normalize.py` | 响应归一化：遮蔽 token/UUID/时间戳，但保留时间戳**样式** |
 | `contract/diff.py` | 字段级差异（type / missing / extra / value / length / numberType） |
 | `contract/test_contract.py` | pytest 入口：只读用例对比黄金基准 |
-| `contract/golden/golden.json` | 黄金基准（由 Java 参考实现采集，已提交） |
+| `contract/golden/golden.json` | 黄金基准（由已下线的 Java 参考实现采集，**冻结不再重采**） |
 | `contract/FINDINGS.md` | M0 比对结论与缺陷清单 |
 | `contract/reports/` | 每次 diff 的 Markdown/JSON 报告（生成物，已 gitignore） |
 
@@ -27,17 +27,16 @@ CONTRACT_BASE_URL=http://127.0.0.1:8082 CONTRACT_ALLOW_WRITES=1 \
 前提：被测数据库处于**种子态**。`/api/resource/detail/{id}` 会自增浏览量，
 不重置数据库直接重跑会产生假差异。CI 里"每次跑前重新灌种子数据"即可。
 
-## 采集与对拍
+## 采集基准
 
 ```bash
-# 从 Java 参考实现采集黄金基准
-.venv/Scripts/python.exe tools/capture_golden.py --base http://127.0.0.1:8081 --label java
-
-# Java(8081) 与 Python(8082) 交错回放，出差异报告
-.venv/Scripts/python.exe tools/diff_backends.py --java http://127.0.0.1:8081 --python http://127.0.0.1:8082
+# 以当前 Python 后端为准重新基线化（会覆盖 golden.json，慎用）
+.venv/Scripts/python.exe tools/capture_golden.py --base http://127.0.0.1:8080 --label python
 ```
 
-对拍要求两个实例各连一套**从同一 dump 恢复**的数据库，否则读接口的数据本身就不同，比对无意义。
+> 原 Java(8081) vs Python(8082) 交错对拍工具 `tools/diff_backends.py` 已随 Java 后端下线删除。
+> `golden.json` 现在的作用是**冻结的契约基准**：它保留了旧 Java 后端的真实响应形状
+> （含几个"看起来是 bug、但被前端依赖"的行为），改代码时用它看守回归即可，不要为了好看去重采。
 
 ## 归一化约定（为什么字段被遮蔽）
 

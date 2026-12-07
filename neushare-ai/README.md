@@ -37,10 +37,11 @@ uvicorn app.main:app --reload --port 8000
 | `DEEPSEEK_API_KEY` | 平台额度；用户可用自己的 key 覆盖（BYOK） |
 | `MYSQL_PASSWORD` | 从 `.env` 读，绝不写进代码或文档 |
 | `TAVILY_API_KEY` | 可留空，此时联网检索返回 `unavailable` 并如实告知用户 |
-| `JAVA_BACKEND_URL` | 主后端地址，Python 后端仍在 `:8080`，灰度后可改服务名 |
+| `BACKEND_URL` | 主后端地址（旧名 `JAVA_BACKEND_URL` 仍兼容），Python 后端在 `:8080` |
 
 > 这个仓库是**公开的**。历史上曾把 MySQL 密码与 dev JWT 密钥写进 `config.py`、
-> `.env.example`、`AI_AGENT_PLAN.md`、`CLAUDE.md`，本版已全部清除。若那些值曾提交进 git 历史，
+> `.env.example`、`AI_AGENT_PLAN.md`、`CLAUDE.md`（后两者现已分别归档到 `docs/历史/`、
+> 收敛为 `AGENTS.md`），本版已全部清除。若那些值曾提交进 git 历史，
 > 必须轮换密钥，`git filter-repo` 彻底清理，删文件不等于删历史。
 
 ## 接口

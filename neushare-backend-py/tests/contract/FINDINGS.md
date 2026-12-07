@@ -149,17 +149,21 @@ Java 的顺序来自 `HashMap` 迭代（`sorted` 只按 count 降序，稳定排
 
 ## 5. 复现方式
 
+> ⚠️ 本节记录的是 M0 当时的做法。**Java 已于 2026-11-18 下线、`tools/diff_backends.py` 已删除**，
+> 下面第 2/3 步现在跑不了；`golden.json` 作为冻结的契约基准保留，不再重采。
+> 日常只需跑第 4 步的只读回归。
+
 ```bash
 # 1) 准备两套同源数据库 + 起两个实例（Java 8081 / Python 8082）
 #    见 D:\temp_20261114_01\golden\cycle.ps1（含 dump 恢复与健康等待）
 
-# 2) 采集黄金基准（Java 为准）
+# 2) 采集黄金基准（Java 为准）——已废弃，Java 不再存在
 .venv/Scripts/python.exe tools/capture_golden.py --base http://127.0.0.1:8081
 
-# 3) 重置两库后，交错回放并出报告
-.venv/Scripts/python.exe tools/diff_backends.py --java http://127.0.0.1:8081 --python http://127.0.0.1:8082
+# 3) 重置两库后，交错回放并出报告——工具已删除（tools/diff_backends.py）
+#    .venv/Scripts/python.exe tools/diff_backends.py --java http://127.0.0.1:8081 --python http://127.0.0.1:8082
 
-# 4) 只读契约回归（CI 用这条）
+# 4) 只读契约回归（CI 用这条，唯一还在用的命令）
 CONTRACT_BASE_URL=http://127.0.0.1:8082 .venv/Scripts/python.exe -m pytest tests/contract -q
 ```
 
@@ -203,7 +207,8 @@ CONTRACT_BASE_URL=http://127.0.0.1:8082 .venv/Scripts/python.exe -m pytest tests
 
 ⚠️ 两处**有意保留的偏差**（都已在代码注释标注）：
 
-1. `pageSize=0`：复刻 Java 的 `code=500 系统异常`，待 Java 下线后改为 `参数格式错误：pageSize`。
+1. `pageSize=0`：复刻 Java 的 `code=500 系统异常`。**这条偏差现在是永久的**——Java 已下线，
+   但 `golden.json` 冻结为唯一基准，改掉就会让契约回归红掉，故有意保留（见 `app/utils/paging.py` 的决策记录）。
 2. `stats.overview` 并列名次：Java 侧不确定，Python 用稳定次序；测试按顺序不敏感比对。
 
 新增的 `pageSize<0 → total=0` 属 MyBatis-Plus 的"负数即不限量、跳过 COUNT"语义，同样是为字节级一致而复刻。

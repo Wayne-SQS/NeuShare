@@ -108,12 +108,12 @@ NeuShare/
 │       └── utils/              # 常量 · 格式化 · 课程数据
 │
 ├── neushare-backend-py/        # Python 主后端（FastAPI, :8080）
-│   ├── app/api/v1/             # 16 个路由模块，89 个端点
+│   ├── app/api/v1/             # 15 个路由模块，89 个端点
 │   ├── app/services/           # 业务逻辑（含 V5/V6 结构化检索）
 │   ├── app/models/ · db/       # SQLAlchemy 模型 · 异步会话
 │   ├── app/core/               # 配置 · 鉴权 · 响应信封 · 异常处理器
 │   ├── tests/contract/         # 147 条契约用例 + 由旧后端采集的黄金基准
-│   └── tools/                  # capture_golden · diff_backends
+│   └── tools/                  # capture_golden（重新基线化的唯一入口）
 │
 ├── neushare-ai/                # AI 智能体服务（FastAPI + LangGraph, :8000）
 │   ├── app/agent/              # LangGraph 图 · 工具 · 护栏
@@ -131,19 +131,25 @@ NeuShare/
 │
 ├── entry/                      # 鸿蒙应用入口
 │   └── src/main/ets/
-│       ├── pages/              # 14 个页面 + 4 个 Tab
+│       ├── pages/              # 22 个页面（Index 内含 4 个 Tab 子组件）
 │       ├── components/         # ResourceCard · BannerSwiper · CategoryCard
 │       ├── services/           # ResourceService · FavoriteService · CommunityService
 │       ├── models/ api/ data/  # 数据模型 + API 层 + 本地数据
 │       └── entryability/       # EntryAbility (意图 + 断点 + 沉浸式状态栏)
 │
 ├── docs/                       # 设计文档
+│   ├── 01–06-*.md              # 需求/功能/拓展/智能体方案/产品视角/OSS 迁移
+│   ├── 07-后端Python化迁移计划.md
+│   ├── 08-网课资源清单.md
 │   ├── 配色美化方案.md          # 亮色靛蓝毛玻璃 / 深色极简黑白
 │   ├── HarmonyOS-一次开发多端部署-UI设计教程.md
-│   └── HarmonyOS-功能开发教程.md
+│   ├── HarmonyOS-功能开发教程.md
+│   └── 历史/                   # 已完成阶段的日志与计划（只存档）
 │
-└── CLAUDE.md                   # 项目开发规范 + API 清单
+└── AGENTS.md                   # 助手开发指南：架构 / 命令 / API 清单 / 关键约定
 ```
+
+> `CLAUDE.md` 只剩一行 `@AGENTS.md` 引用，给 Claude Code 用；内容统一维护在 `AGENTS.md`。
 
 ---
 
