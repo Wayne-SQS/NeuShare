@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { login as loginApi, getUserInfo } from '@/api/auth'
+import { login as loginApi, getUserInfo, logout as logoutApi } from '@/api/auth'
 import router from '@/router'
 
 export const useUserStore = defineStore('user', {
@@ -25,7 +25,15 @@ export const useUserStore = defineStore('user', {
       return res
     },
 
-    logout() {
+    async logout() {
+      // 先让服务端吊销 token（Redis 黑名单），失败也照样本地登出
+      try {
+        if (this.token) {
+          await logoutApi()
+        }
+      } catch (e) {
+        // 网络异常 / token 已过期：本地清理即可
+      }
       this.token = ''
       this.userInfo = null
       localStorage.removeItem('token')

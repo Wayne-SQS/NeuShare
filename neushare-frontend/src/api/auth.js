@@ -23,6 +23,14 @@ export function getUserInfo() {
   })
 }
 
+// 服务端把当前 token 的 jti 拉黑（Redis），改密码/登出后旧 token 立即失效
+export function logout() {
+  return request({
+    url: '/auth/logout',
+    method: 'post'
+  })
+}
+
 export function updateUserInfo(data) {
   return request({
     url: '/auth/info',

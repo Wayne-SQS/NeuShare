@@ -151,6 +151,18 @@ const routes = [
     meta: { title: '考研指南' }
   },
   {
+    path: '/privacy',
+    name: 'PrivacyPolicy',
+    component: () => import('@/views/PrivacyPolicy.vue'),
+    meta: { title: '隐私政策' }
+  },
+  {
+    path: '/terms',
+    name: 'TermsOfService',
+    component: () => import('@/views/TermsOfService.vue'),
+    meta: { title: '用户协议' }
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
     component: () => import('@/views/NotFound.vue'),

@@ -95,6 +95,13 @@
               注册
             </el-button>
           </el-form-item>
+
+          <p class="auth-consent">
+            注册即表示同意
+            <router-link to="/terms">《用户协议》</router-link>
+            与
+            <router-link to="/privacy">《隐私政策》</router-link>
+          </p>
         </el-form>
 
         <div class="auth-footer">
@@ -323,6 +330,24 @@ const handleRegister = async () => {
 .auth-submit {
   width: 100%;
   font-weight: var(--font-semibold);
+}
+
+.auth-consent {
+  margin-top: calc(var(--space-2) * -1);
+  margin-bottom: var(--space-2);
+  text-align: center;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
+.auth-consent a {
+  color: var(--text-secondary);
+  font-weight: var(--font-medium);
+}
+
+.auth-consent a:hover {
+  color: var(--accent);
 }
 
 .auth-footer {

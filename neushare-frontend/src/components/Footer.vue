@@ -24,6 +24,11 @@
           <router-link to="/profile/resources">我的资料</router-link>
           <router-link to="/profile/favorites">我的收藏</router-link>
         </div>
+        <div class="link-group">
+          <span class="link-title">条款</span>
+          <router-link to="/privacy">隐私政策</router-link>
+          <router-link to="/terms">用户协议</router-link>
+        </div>
       </div>
     </div>
 
