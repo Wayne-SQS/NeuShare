@@ -3,7 +3,9 @@
 > 本文件是本仓库**唯一的助手开发指南**。Claude Code 通过 `CLAUDE.md` 里的 `@AGENTS.md` 读到同一份内容。
 >
 > **架构现状（2026-11-18 起）**：Spring Boot 主后端已退役并从仓库删除，`neushare-backend-py`
-> （FastAPI，:8080）是唯一主后端，API 契约与原 Java 后端 100% 兼容（由 golden 基准钉住）。
+> （FastAPI，:8080）是唯一主后端。契约基准 `golden.json` 是 Java 时代的冻结快照，
+> 现状是「Python 为准 + 已知演进差异白名单」（`tests/contract/known_drift.py`）：
+> V5 新增的 5 个资源字段与基准自带的时间依赖字段放行，其余差异仍报红。
 > 仓库内已无任何 Java 代码 —— `mvn`、`application.yml`、`ServiceImpl` 这些词只出现在
 > `docs/历史/` 下的历史记录里。
 
@@ -38,9 +40,18 @@ npm run preview                 # 预览生产构建
 
 # 主后端（FastAPI, :8080）
 cd neushare-backend-py
-pip install -r requirements.txt
+pip install -r requirements-dev.txt     # 运行时依赖 + pytest/httpx/ruff
 uvicorn app.main:app --reload --port 8080
-python -m pytest tests/contract -q     # 契约回归（需种子态数据库）
+python -m pytest tests -q --ignore=tests/contract    # 纯单测，不需要数据库
+python -m pytest tests/contract -q     # 契约回归（需种子态数据库，见 tests/contract/seed/README.md）
+python tests/stress/run_stress.py --scenario all   # 极端压测（并发/竞态/断网/暴力输入，会改库，需可丢弃的库）
+python -m tools.migrate status         # 数据库迁移状态（版本表 schema_migrations）
+python -m tools.migrate up             # 执行待执行的 migration_*.sql
+
+# 健康检查 / 指标 / 文档
+curl http://127.0.0.1:8080/health      # {"status":"ok","db":"ok","redis":"ok"}，DB 掉线返回 503
+curl http://127.0.0.1:8080/metrics     # Prometheus 文本格式
+# /docs 默认关闭（ENABLE_DOCS=true 才开）；本地 .env 里自行打开
 
 # AI 服务（FastAPI, :8000）
 cd neushare-ai
@@ -50,9 +61,9 @@ python -m pytest tests -q              # 护栏测试，无需 API key
 
 # 数据库初始化
 # 1. 确保 MySQL 8 运行中（本机 docker 映射到宿主 3307）
-# 2. 执行 sql/init.sql 建库+建表+种子数据（表结构唯一来源）
-# 3. 其余 sql/migration_*.sql 为幂等增量脚本，按版本号顺序执行即可
-#    （V3 评论点赞 / V4 AI 会话 / V5V6V7 结构化检索 / V8 跨会话记忆）
+# 2. 执行 sql/init.sql 建库+建表+种子数据（表结构唯一来源，人工执行）
+# 3. 增量迁移交给 python -m tools.migrate up（带版本表，可重复执行）
+#    顺序：V3 评论点赞 → V4 AI 会话 → V5V6V7 结构化检索 → V8 跨会话记忆
 
 # 鸿蒙 App
 # DevEco Studio 打开项目根目录 → Sync → Run
@@ -93,6 +104,8 @@ NeuShare/
 │       └── middleware/         # 限流
 │
 ├── sql/                        # init.sql 建表 + 各版本增量迁移（V3–V8）
+│
+├── deploy/                     # 上线配置：HTTPS nginx、自签证书脚本、compose TLS 覆盖层
 │
 ├── common/                     # 鸿蒙公共 HAR 模块（被 entry 依赖）
 │   └── src/main/ets/

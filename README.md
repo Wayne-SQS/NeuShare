@@ -28,7 +28,7 @@
 |----|--------|------|
 | **Web 前端** | Vue 3 + Vite 5 + Element Plus + Pinia + ECharts | SPA 应用，用户端 + 管理后台 + AI 悬浮窗 |
 | **后端 API** | FastAPI + SQLAlchemy 2.0 (asyncmy) + JWT | RESTful，89 个端点，与旧 Spring 后端契约 100% 兼容 |
-| **AI 服务** | FastAPI + LangGraph + LangChain 0.3.x + FAISS | RAG 学伴、联网检索、BYOK、SSE 流式输出 |
+| **AI 服务** | FastAPI + LangGraph 1.x + LangChain 1.x + FAISS | RAG 学伴、联网检索、BYOK、SSE 流式输出 |
 | **移动端** | HarmonyOS NEXT + ArkUI + ArkTS | 鸿蒙原生，3 层 HAR 架构，5 级断点 |
 | **数据库** | MySQL 8 | 16 张表，预置种子数据 |
 
@@ -67,6 +67,22 @@ npm install && npm run dev        # → localhost:3000
 # 鸿蒙 App
 # DevEco Studio 打开项目根目录 → Sync → Run
 ```
+
+### 上线部署
+
+生产形态、加固项与验收步骤见 **[docs/09-上线检查清单.md](docs/09-上线检查清单.md)**：
+
+| 主题 | 入口 |
+|---|---|
+| 一键起全栈（MySQL + Redis + 后端 + AI + 前端） | `docker compose up -d --build` |
+| HTTPS / 证书 / HSTS | [deploy/README.md](deploy/README.md)（`deploy/nginx.tls.conf` + `gen-selfsigned`） |
+| 数据库迁移（带版本表，可重跑） | `python -m tools.migrate status` / `up` |
+| 健康检查 / Prometheus 指标 | `GET /health`（DB 掉线返回 503）、`GET /metrics` |
+| 备份 / 恢复 | `scripts/backup_db.ps1`、`scripts/backup_db.sh`、`scripts/restore_db.ps1` |
+| CI（lint + 单测 + 契约 + 构建） | `.github/workflows/ci.yml` |
+
+已内置的上线加固：登录限流与账号锁定、上传/请求体大小上限、写接口 `Idempotency-Key`、
+JWT 吊销（登出/改密）、结构化日志 + `X-Request-ID`、多 worker + 计数校准互斥锁。
 
 ---
 
