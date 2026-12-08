@@ -8,7 +8,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import User
-from app.core.security import verify_password, hash_password, create_token
+from app.core.security import (
+    create_token,
+    hash_password_async,
+    revoke_all_for_user,
+    verify_password_async,
+)
 from app.core.exceptions import BusinessException
 
 
@@ -45,7 +50,7 @@ def _validate_login(username, password):
 async def login(db: AsyncSession, username, password) -> dict:
     _validate_login(username, password)
     user = await get_by_username(db, username)
-    if user is None or not verify_password(password, user.password or ""):
+    if user is None or not await verify_password_async(password, user.password or ""):
         raise BusinessException("用户名或密码错误")
     if user.status == 0:
         raise BusinessException("账号已被禁用")
@@ -73,7 +78,7 @@ async def register(db: AsyncSession, dto: dict):
         raise BusinessException("用户名已存在")
     user = User(
         username=dto["username"],
-        password=hash_password(dto["password"]),
+        password=await hash_password_async(dto["password"]),
         nickname=dto.get("nickname") or dto["username"],
         avatar_url=dto.get("avatarUrl"),
         college=dto.get("college"),
@@ -119,7 +124,9 @@ async def update_password(db: AsyncSession, user_id: int, old_pwd, new_pwd):
         raise BusinessException("新密码长度需为 6-32 位", 400)
     if old_pwd is not None and old_pwd == new_pwd:
         raise BusinessException("新密码不能与旧密码相同", 400)
-    if not verify_password(old_pwd, user.password or ""):
+    if not await verify_password_async(old_pwd, user.password or ""):
         raise BusinessException("旧密码错误")
-    user.password = hash_password(new_pwd)
+    user.password = await hash_password_async(new_pwd)
     await db.commit()
+    # 改密后旧 token 必须立刻失效：否则被盗的 token 还能继续用满 24 小时
+    await revoke_all_for_user(user_id)

@@ -14,6 +14,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger("exceptions")
@@ -45,6 +46,19 @@ class ForbiddenException(Exception):
     """Raised when a non-admin hits an admin route. -> HTTP 403."""
 
 
+class RateLimitedException(Exception):
+    """Raised when a client exceeds the configured rate limit. -> HTTP 429.
+
+    HTTP 429（而不是 Java 那套 200+code）是给反向代理 / 监控 / 客户端重试逻辑看的，
+    响应体仍然保持统一信封，前端拦截器按 ``error.response.data.message`` 展示。
+    """
+
+    def __init__(self, message: str = "请求过于频繁，请稍后再试", retry_after: int = 60):
+        super().__init__(message)
+        self.message = message
+        self.retry_after = max(int(retry_after), 1)
+
+
 def _param_name(loc) -> str:
     parts = [str(part) for part in loc if part not in ("body", "query", "path", "header", "cookie")]
     return parts[-1] if parts else ""
@@ -63,6 +77,15 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(ForbiddenException)
     async def _forbidden(request: Request, exc: ForbiddenException):
         return JSONResponse(status_code=403, content={"code": 403, "message": "无访问权限", "data": None})
+
+    @app.exception_handler(RateLimitedException)
+    async def _rate_limited(request: Request, exc: RateLimitedException):
+        log.warning("rate limited: %s %s retry_after=%ss", request.method, request.url.path, exc.retry_after)
+        return JSONResponse(
+            status_code=429,
+            content={"code": 429, "message": exc.message, "data": None},
+            headers={"Retry-After": str(exc.retry_after)},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
@@ -100,6 +123,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             })
         return JSONResponse(status_code=exc.status_code, content={
             "code": exc.status_code, "message": str(exc.detail), "data": None,
+        })
+
+    @app.exception_handler(DataError)
+    async def _data_error(request: Request, exc: DataError):
+        # 超长标题/正文、超出列范围等属于"参数问题"而不是服务故障；
+        # 落到通用 500 会让用户看到"系统异常"，还刷一堆 Traceback。
+        log.warning("data error: %s", exc)
+        return JSONResponse(status_code=200, content={
+            "code": 400, "message": "参数格式错误：内容过长或超出范围", "data": None,
         })
 
     @app.exception_handler(Exception)

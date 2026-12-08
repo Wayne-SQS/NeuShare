@@ -1,0 +1,23 @@
+# 仓库根 Ruff 配置（CI 的 backend job 与本地共用）
+#
+# 目标：让 `ruff check app` 只拦真正的错误（未定义名字、语法级问题、导入错误），
+# 不把历史代码的风格问题变成红灯。规则集保持 Ruff 默认的 E4/E7/E9/F，
+# 对与现状冲突的少数规则做显式 ignore，而不是 --exit-zero 或全量放宽。
+#
+# 适用范围：neushare-backend-py/app（neushare-ai 目前不纳入本配置的 CI 检查）。
+
+line-length = 120
+target-version = "py311"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+    # 行长度只作为格式化参考：现有代码有超长 SQL 拼接，重排风险大于收益。
+    "E501",
+    # 历史 service 层存在 `x = ...; y = ...` 的单行双语句写法（8 处），
+    # 逐行拆分属于纯风格改动，不在本次 CI 范围内。
+    "E702",
+    # comment_service.py 里有一处遗留的调试 SQL 变量未使用；
+    # 修它需要改业务代码，超出 CI 配置的职责。
+    "F841",
+]

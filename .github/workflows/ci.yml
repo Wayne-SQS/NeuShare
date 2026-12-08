@@ -1,0 +1,207 @@
+name: CI
+
+# 任何分支的 push、以及所有 pull_request 都跑。
+# 设计前提：不需要真实域名/密钥 —— 所有密钥用一次性的假值，MySQL 用 service 容器。
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支/PR 的新提交会取消上一次未跑完的 CI，节省额度。
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1) 静态检查 + 单元测试（不需要数据库 / Redis / 真实密钥）
+  # ---------------------------------------------------------------------------
+  backend:
+    name: Backend lint & unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: neushare-backend-py
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: neushare-backend-py/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # requirements-dev.txt = 运行时依赖 + pytest/pytest-asyncio/httpx/ruff，
+          # 版本与本地开发一致，避免 CI 与本地跑的不是同一套测试工具。
+          pip install -r requirements-dev.txt
+
+      # 仓库根 ruff.toml：line-length=120，只保留 E4/E7/E9/F 并 ignore 历史风格问题。
+      # ruff 会从 neushare-backend-py 向上找到 D:\NeUshare 根目录的 ruff.toml。
+      - name: Ruff lint
+        run: ruff check app
+
+      - name: Byte-compile
+        run: python -m compileall -q app
+
+      # 只跑不需要数据库的单测；契约回归在下面的 contract job。
+      - name: Unit tests
+        run: pytest tests -q --ignore=tests/contract
+
+  # ---------------------------------------------------------------------------
+  # 2) 契约回归：真实 MySQL 8 + 种子库 + 三个增量迁移 + 起后端 + 回放 89 条只读用例
+  #
+  # 注意：契约用例依赖「种子态」，resource.detail 会自增浏览量。
+  # 因此 pytest 只能执行一次，失败就失败，绝不做重试/重放循环。
+  # ---------------------------------------------------------------------------
+  contract:
+    name: Contract regression (golden replay)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: neushare-backend-py
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-contract-root
+          MYSQL_DATABASE: neushare
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: neushare-backend-py/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # 契约测试用 httpx 发请求，pytest-asyncio 由 pytest.ini 引用
+          pip install -r requirements-dev.txt
+
+      # GitHub Actions 的 service 容器不支持追加 command，无法直接把
+      # --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      # 传给 mysqld；这里用等价的运行时设置落地，效果与启动参数一致：
+      #   1. 全局字符集/排序规则 = utf8mb4 / utf8mb4_unicode_ci
+      #   2. 目标库默认排序规则改为 utf8mb4_unicode_ci（后续新建表继承它）
+      - name: Init utf8mb4 charset & collation
+        env:
+          MYSQL_PWD: ci-contract-root
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -P 3306 -u root --default-character-set=utf8mb4 -e "
+            SET GLOBAL character_set_server = 'utf8mb4';
+            SET GLOBAL collation_server = 'utf8mb4_unicode_ci';
+            ALTER DATABASE neushare CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          "
+
+      # 顺序不能变：种子库（含 V3 结构与 115 条资源）→ V4 → V5V6V7 → V8。
+      # 依据 tests/contract/seed/README.md：dump 里没有 V4/V5V6V7/V8 的增量表。
+      # 每一步都必须显式 --default-character-set=utf8mb4，否则中文写入会乱码。
+      - name: Import seed & migrations
+        env:
+          MYSQL_PWD: ci-contract-root
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -P 3306 -u root --default-character-set=utf8mb4 \
+            neushare < tests/contract/seed/golden_seed.sql
+          mysql -h 127.0.0.1 -P 3306 -u root --default-character-set=utf8mb4 \
+            neushare < ../sql/migration_V4_ai_agent.sql
+          mysql -h 127.0.0.1 -P 3306 -u root --default-character-set=utf8mb4 \
+            neushare < ../sql/migration_V5V6V7_for_python_backend.sql
+          mysql -h 127.0.0.1 -P 3306 -u root --default-character-set=utf8mb4 \
+            neushare < ../sql/migration_V8_ai_user_memory.sql
+
+      # 契约里的 download / 文件存在性用例需要 uploads/ 下的种子附件。
+      # uploads/ 被 .gitignore 忽略，干净 checkout 里不存在，必须手动铺。
+      - name: Prepare uploads fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p ../uploads
+          cp -a tests/contract/seed/files/. ../uploads/
+
+      - name: Start backend
+        env:
+          JWT_SECRET: ci-contract-jwt-secret-not-a-real-key-0123456789
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: "3306"
+          MYSQL_USER: root
+          MYSQL_PASSWORD: ci-contract-root
+          MYSQL_DB: neushare
+          COUNTER_CALIBRATION_ENABLED: "false"
+          REDIS_URL: ""
+        run: |
+          set -euo pipefail
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8080 \
+            > /tmp/backend.log 2>&1 &
+          echo $! > /tmp/backend.pid
+
+          # 只等服务就绪，不重试测试本身。
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+              echo "backend is healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::backend did not become healthy in 60s"
+          tail -n 120 /tmp/backend.log
+          exit 1
+
+      # 只跑一次。契约用例会自增浏览量，重跑必然出现数据层假差异。
+      - name: Run contract tests (single run, no retry)
+        env:
+          CONTRACT_BASE_URL: http://127.0.0.1:8080
+        run: pytest tests/contract -q
+
+      - name: Dump backend log on failure
+        if: failure()
+        run: tail -n 200 /tmp/backend.log || true
+
+  # ---------------------------------------------------------------------------
+  # 3) 前端构建：node 20 + npm ci + vite build
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: neushare-frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: neushare-frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build

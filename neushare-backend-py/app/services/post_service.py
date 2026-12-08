@@ -7,6 +7,7 @@ from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.utils.common import fmt_dt
 from app.utils.paging import page_window
+from app.utils.tx import retry_on_deadlock
 
 
 def _norm_json(val):
@@ -61,8 +62,9 @@ def _where(status=None, tag=None, keyword=None, user_id=None):
 
 
 def _order(sort_by: str) -> str:
-    return ("p.like_count DESC, p.comment_count DESC, p.create_time DESC"
-            if sort_by == "hot" else "p.create_time DESC")
+    # hot 并列时按创建时间倒序、再按 id 升序，保证分页稳定（与 Java 侧一致）
+    return ("p.like_count DESC, p.comment_count DESC, p.create_time DESC, p.id ASC"
+            if sort_by == "hot" else "p.create_time DESC, p.id ASC")
 
 
 async def get_page(db, page_num, page_size, status=None, tag=None, keyword=None, sort_by="new"):
@@ -85,7 +87,7 @@ async def get_detail(db, pid):
 @cached(key=lambda db, limit: f"post:hot:{limit}", ttl=60)
 async def get_hot(db, limit: int):
     sql = (f"SELECT {_SELECT} {_FROM} WHERE p.status = 1 "
-           "ORDER BY p.like_count DESC, p.comment_count DESC LIMIT :limit")
+           "ORDER BY p.like_count DESC, p.comment_count DESC, p.id ASC LIMIT :limit")
     rows = (await db.execute(text(sql), {"limit": limit})).mappings().all()
     return [to_post_vo(dict(r)) for r in rows]
 
@@ -153,6 +155,7 @@ async def delete(db, id_, user_id, role):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def like(db, post_id, user_id):
     row = (await db.execute(
         text("SELECT id, user_id, title FROM post WHERE id = :id"), {"id": post_id}
@@ -184,20 +187,19 @@ async def like(db, post_id, user_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def unlike(db, post_id, user_id):
     row = (await db.execute(text("SELECT id FROM post WHERE id = :id"), {"id": post_id})).scalar()
     if row is None:
         raise BusinessException("帖子不存在")
-    exist = (await db.execute(
-        text("SELECT id FROM post_like WHERE user_id = :uid AND post_id = :pid"),
-        {"uid": user_id, "pid": post_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("未点赞该帖子")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消只减一次计数（原「先查后删」会多减）
+    result = await db.execute(
         text("DELETE FROM post_like WHERE user_id = :uid AND post_id = :pid"),
         {"uid": user_id, "pid": post_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("未点赞该帖子")
     await db.execute(
         text("UPDATE post SET like_count = like_count - 1 WHERE id = :id AND like_count > 0"),
         {"id": post_id},
@@ -212,6 +214,7 @@ async def is_liked(db, post_id, user_id) -> bool:
     )).scalar() is not None
 
 
+@retry_on_deadlock()
 async def favorite(db, post_id, user_id):
     row = (await db.execute(
         text("SELECT id, user_id, title FROM post WHERE id = :id"), {"id": post_id}
@@ -243,20 +246,19 @@ async def favorite(db, post_id, user_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def unfavorite(db, post_id, user_id):
     row = (await db.execute(text("SELECT id FROM post WHERE id = :id"), {"id": post_id})).scalar()
     if row is None:
         raise BusinessException("帖子不存在")
-    exist = (await db.execute(
-        text("SELECT id FROM post_favorite WHERE user_id = :uid AND post_id = :pid"),
-        {"uid": user_id, "pid": post_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("未收藏该帖子")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消只减一次计数（原「先查后删」会多减）
+    result = await db.execute(
         text("DELETE FROM post_favorite WHERE user_id = :uid AND post_id = :pid"),
         {"uid": user_id, "pid": post_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("未收藏该帖子")
     await db.execute(
         text("UPDATE post SET favorite_count = favorite_count - 1 WHERE id = :id AND favorite_count > 0"),
         {"id": post_id},

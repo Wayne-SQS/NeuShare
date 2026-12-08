@@ -57,6 +57,33 @@ class Settings:
     # ---- Service ----
     port = int(_get("PORT", "8080"))
 
+    # ---- 安全 / 限流 / 幂等（上线必需项）----
+    # 登录失败限流：同账号每分钟 N 次、同 IP 每分钟 M 次；连续失败到阈值后锁定 L 分钟。
+    rate_limit_enabled = _get("RATE_LIMIT_ENABLED", "true").lower() == "true"
+    login_limit_per_account = int(_get("LOGIN_LIMIT_PER_ACCOUNT", "10"))
+    login_limit_per_ip = int(_get("LOGIN_LIMIT_PER_IP", "60"))
+    login_fail_threshold = int(_get("LOGIN_FAIL_THRESHOLD", "5"))
+    login_lock_minutes = int(_get("LOGIN_LOCK_MINUTES", "15"))
+    # 写接口幂等键（Idempotency-Key 请求头），缓存时长默认 24h
+    idempotency_enabled = _get("IDEMPOTENCY_ENABLED", "true").lower() == "true"
+    idempotency_ttl = int(_get("IDEMPOTENCY_TTL", "86400"))
+    # 请求体 / 上传文件上限，默认 50 MB
+    max_upload_bytes = int(_get("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
+
+    # ---- 可观测性 ----
+    # 生产默认关闭 /docs（OpenAPI 会暴露全部内部接口形状）
+    enable_docs = _get("ENABLE_DOCS", "false").lower() == "true"
+    log_json = _get("LOG_JSON", "true").lower() == "true"
+    metrics_enabled = _get("METRICS_ENABLED", "true").lower() == "true"
+    sentry_dsn = _get("SENTRY_DSN", "")
+    sentry_traces_sample_rate = float(_get("SENTRY_TRACES_SAMPLE_RATE", "0"))
+
+    # ---- 数据库连接池 ----
+    # pool_size 太小会在高并发检索下排队（压测：400 并发检索 p99 4.4s 主要是在等连接）
+    db_pool_size = int(_get("DB_POOL_SIZE", "20"))
+    db_max_overflow = int(_get("DB_MAX_OVERFLOW", "20"))
+    db_pool_timeout = int(_get("DB_POOL_TIMEOUT", "30"))
+
     # ---- 计数校准（原 Java @Scheduled 定时任务的等价物，见 app/tasks/counter_calibration.py）----
     counter_calibration_enabled = _get("COUNTER_CALIBRATION_ENABLED", "true").lower() == "true"
     counter_calibration_hour = int(_get("COUNTER_CALIBRATION_HOUR", "3"))
@@ -66,6 +93,9 @@ class Settings:
             raise RuntimeError(
                 "JWT_SECRET 未配置。请在 .env 中设置，并与 neushare-ai 使用同一值（HS256/384/512）。"
             )
+        if len(self.jwt_secret.encode("utf-8")) < 32:
+            # HS256 的密钥太短等于形同虚设；历史上公开仓库里出现过短密钥
+            raise RuntimeError("JWT_SECRET 至少需要 32 字节，否则签名强度不足。")
 
     @property
     def db_url(self) -> str:

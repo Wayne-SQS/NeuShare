@@ -213,3 +213,50 @@ CONTRACT_BASE_URL=http://127.0.0.1:8082 .venv/Scripts/python.exe -m pytest tests
 
 新增的 `pageSize<0 → total=0` 属 MyBatis-Plus 的"负数即不限量、跳过 COUNT"语义，同样是为字节级一致而复刻。
 
+
+---
+
+## 8. 实跑复核（2026-12-07，只剩 Python）
+
+Java 已下线，这次是**单跑 Python**（:8080），基准仍是冻结的 `golden.json`。
+种子库改用 `seed/golden_seed.sql`（采基准时那份 dump）+ `seed/files/` 附件夹具。
+
+### 结果
+
+| 阶段 | 通过 | 说明 |
+|---|---|---|
+| 用 `sql/init.sql` 建库直接跑 | 34 / 89 | 数据层假差异（资源 86 vs 115 条、帖子/通知都不同） |
+| 换 `seed/golden_seed.sql` | 66 / 89 | 数据对齐，剩代码差异 |
+| 修完本文两个 bug + 演进字段白名单 | **88 通过 + 1 xfail** | xfail = `stats.overview` 的基准时间依赖 |
+
+### 真跑出来的两个 Python bug（已修）
+
+1. **全文检索漏召回短英文词** · P1
+   `GET /api/resource/search?keyword=Java` 返回 0 条，而 SQL `LIKE '%Java%'` 有 11 条。
+   根因：V5 起走 ngram 全文索引，`ngram_token_size=2` 对 `Java` 这类词的分词/召回不可靠
+   （隔离测试里同一行 `Java` 建了索引，但 `MATCH ... AGAINST('Java')` 命中 0）。
+   修法：`search_service.structured_page` 在全文检索**零命中**时退回 `LIKE` 再查一次
+   （异常路径原本已有同样兜底，这次补上"不报错但漏召回"的情形）。
+
+2. **并列数据分页顺序不稳定** · P1
+   同分数据的先后随执行计划漂移，两次请求可能换位。实测几组：
+   资源 `118/119`（同 `create_time`）、`15/39` 与 `35/17`（同浏览/点赞）、
+   帖子 `6/7`（同赞/评论）、检索 `56/57/58`（同 0 播放）。
+   修法：ORDER BY 补确定性 tie-break —— 列表路径 `create_time DESC, id ASC`；
+   检索路径 `id ASC`；帖子 hot `id ASC`。
+
+### 环境坑（复现必看）
+
+- **中文乱码**：`docker-entrypoint` 初始化时 mysql 客户端默认 `character_set_client=latin1`，
+  直接把 `init.sql` 挂进 `/docker-entrypoint-initdb.d/` 会写入双重编码（`张三` → `å¼ ä¸‰`）。
+  导入 SQL 必须显式 `mysql --default-character-set=utf8mb4`。
+- **附件夹具不在 repo**：`uploads/` 被 gitignore，`fileExists`/下载用例需要夹具，
+  已从采集时的 uploads 复制进 `seed/files/`。
+- **种子态**：`resource.detail` 自增浏览量，每次跑回归前都要重导一次种子库。
+
+### 基准的处置
+
+不再追"字节级等于 Java"。`known_drift.py` 只放行两类已知差异：
+V5 新增的 5 个资源字段（`extra` 才算）、以及基准自带时间语义的 `recentUploads`。
+值不一致、字段缺失、多出别的字段，仍然报红 —— 基准的价值从"逐字节对拍"
+转为"防止真回归"。

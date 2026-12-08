@@ -42,3 +42,12 @@ _insert_test_data.*
 
 # 运行时日志（服务启动 / 调试输出，禁止入库）
 *.log
+
+# TLS 证书与私钥（严禁入库）
+/deploy/certs/
+*.pem
+
+# 数据库 / 上传目录备份产物
+/backups/
+# AI 服务 checkpointer 落盘目录
+/neushare-ai/data/

@@ -6,6 +6,7 @@ from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.utils.common import fmt_dt
 from app.utils.paging import page_window
+from app.utils.tx import retry_on_deadlock
 
 _SELECT = ("c.id, c.resource_id, c.user_id, c.content, c.parent_id, c.deleted, c.create_time, "
            "u.username, u.nickname, u.avatar_url")
@@ -105,6 +106,7 @@ async def get_my_comments_page(db, page_num, page_size, user_id):
 
 # ---------------- writes (mirrors CommentServiceImpl add/delete/like) ----------------
 
+@retry_on_deadlock()
 async def add(db, resource_id, user_id, content, parent_id):
     await db.execute(
         text("INSERT INTO comment (resource_id, user_id, content, parent_id, deleted, create_time, update_time) "
@@ -148,6 +150,7 @@ async def delete(db, id_, user_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def like(db, comment_id, user_id):
     c = (await db.execute(text("SELECT 1 FROM comment WHERE id = :id"), {"id": comment_id})).scalar()
     if c is None:
@@ -172,20 +175,19 @@ async def like(db, comment_id, user_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def unlike(db, comment_id, user_id):
     c = (await db.execute(text("SELECT 1 FROM comment WHERE id = :id"), {"id": comment_id})).scalar()
     if c is None:
         raise BusinessException("评论不存在")
-    exist = (await db.execute(
-        text("SELECT id FROM comment_like WHERE user_id = :uid AND comment_id = :cid"),
-        {"uid": user_id, "cid": comment_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("还没有点赞")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消只减一次计数（原「先查后删」会多减）
+    result = await db.execute(
         text("DELETE FROM comment_like WHERE user_id = :uid AND comment_id = :cid"),
         {"uid": user_id, "cid": comment_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("还没有点赞")
     await db.execute(
         text("UPDATE comment SET like_count = like_count - 1 WHERE id = :id AND like_count > 0"),
         {"id": comment_id},

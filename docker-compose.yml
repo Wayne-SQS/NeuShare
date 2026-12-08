@@ -1,20 +1,29 @@
 # NeuShare 部署编排（2026-11-18 起 Java 后端退役，全部为 Python）
 #
-#   前端 :80  ──/api/──▶  backend(FastAPI) :8080
-#             ──/ai/───▶  ai(FastAPI+LangGraph) :8000  ──▶ MySQL
-#   两个 Python 服务共享同一 JWT_SECRET 与 uploads 卷
+#   前端 :80  ──/api/──▶  backend(FastAPI) :8080 ──▶ MySQL / Redis
+#             ──/ai/───▶  ai(FastAPI+LangGraph) :8000  ──▶ MySQL / Redis
+#   两个 Python 服务共享同一 JWT_SECRET、uploads 卷与 Redis
+#
+# 生产要点（2026-12 加固）：
+#   - 只有前端对外暴露 80/443；backend/ai/db/redis 一律绑 127.0.0.1（调试用）或干脆不发布
+#   - 所有服务 restart: unless-stopped + healthcheck，挂了自己起来
+#   - Redis 承担缓存 / 登录限流 / JWT 吊销 / 计数校准互斥锁，缺了会降级（不崩）
+#   - 依赖通过 .env 注入，禁止写进 compose
 #
 # .env 必填：MYSQL_ROOT_PASSWORD / JWT_SECRET / AI_KEY_ENCRYPT_SECRET
+# 可选：CORS_ORIGINS / DEEPSEEK_API_KEY / SENTRY_DSN
 services:
   db:
     image: mysql:8.0
     container_name: neushare-db
+    restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: neushare
       TZ: Asia/Shanghai
+    # 只监听本机，避免数据库端口暴露到公网；需要远程连库就临时改成 "127.0.0.1:3307:3306"
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -24,10 +33,28 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    container_name: neushare-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    # 不对外发布端口：只给同一 compose 网络里的 backend/ai 用
+    expose:
+      - "6379"
 
   backend:
     build: ./neushare-backend-py
     container_name: neushare-backend
+    restart: unless-stopped
     environment:
       MYSQL_HOST: db
       MYSQL_PORT: "3306"
@@ -37,19 +64,31 @@ services:
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
       AI_KEY_ENCRYPT_SECRET: ${AI_KEY_ENCRYPT_SECRET:?请在 .env 中设置 AI_KEY_ENCRYPT_SECRET}
       UPLOAD_PATH: /app/uploads
-      CORS_ORIGINS: http://localhost,http://127.0.0.1:3000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      REDIS_URL: redis://redis:6379/0
+      # 生产形态：多 worker 分摊，关闭 /docs，结构化日志，日志级别 info
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      ENABLE_DOCS: "false"
+      LOG_JSON: "true"
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-52428800}
+      RATE_LIMIT_ENABLED: "true"
+      SENTRY_DSN: ${SENTRY_DSN:-}
       TZ: Asia/Shanghai
+    # 只绑本机：外部访问一律走 nginx（前端容器）
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - uploads-data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
 
   ai:
     build: ./neushare-ai
     container_name: neushare-ai
+    restart: unless-stopped
     environment:
       # 主后端地址（旧的 JAVA_BACKEND_URL 仍兼容，但已改用 BACKEND_URL）
       BACKEND_URL: http://backend:8080
@@ -62,28 +101,55 @@ services:
       AI_SERVICE_PORT: "8000"
       UPLOADS_DIR: /app/uploads
       VECTORSTORE_DIR: /app/vectorstore
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      # 会话/中断落盘：重启后仍能恢复未决 interrupt（resume 不再 409）
+      CHECKPOINT_BACKEND: sqlite
+      CHECKPOINT_SQLITE_PATH: /app/data/agent_checkpoints.sqlite
+      # 模型已缓存，离线启动避免卡在 HuggingFace 重试
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
       TZ: Asia/Shanghai
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - uploads-data:/app/uploads
       - vectorstore-data:/app/vectorstore
+      - checkpoint-data:/app/data
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   frontend:
     build: ./neushare-frontend
     container_name: neushare-frontend
+    restart: unless-stopped
     ports:
       - "80:80"
+      # TLS：签发证书后挂载 deploy/nginx.tls.conf，并放开 443
+      # - "443:443"
     depends_on:
-      - backend
-      - ai
+      backend:
+        condition: service_healthy
+      ai:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   mysql-data:
   uploads-data:
   vectorstore-data:
+  checkpoint-data:
+  redis-data:

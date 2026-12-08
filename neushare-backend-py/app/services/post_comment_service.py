@@ -14,6 +14,7 @@ from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.services.comment_service import _build_tree
 from app.utils.common import fmt_dt
+from app.utils.tx import retry_on_deadlock
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ async def get_tree(db, post_id) -> list:
 
 # ---------------- writes (mirrors PostCommentServiceImpl add/delete/like) ----------------
 
+@retry_on_deadlock()
 async def add(db, post_id, user_id, content, parent_id):
     await db.execute(
         text("INSERT INTO post_comment (post_id, user_id, content, parent_id, deleted, create_time, update_time) "
@@ -100,6 +102,7 @@ async def delete(db, id_, user_id, role):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def like(db, comment_id, user_id):
     c = (await db.execute(text("SELECT 1 FROM post_comment WHERE id = :id"), {"id": comment_id})).scalar()
     if c is None:
@@ -124,20 +127,19 @@ async def like(db, comment_id, user_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def unlike(db, comment_id, user_id):
     c = (await db.execute(text("SELECT 1 FROM post_comment WHERE id = :id"), {"id": comment_id})).scalar()
     if c is None:
         raise BusinessException("评论不存在")
-    exist = (await db.execute(
-        text("SELECT id FROM post_comment_like WHERE user_id = :uid AND comment_id = :cid"),
-        {"uid": user_id, "cid": comment_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("还没有点赞")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消只减一次计数（原「先查后删」会多减）
+    result = await db.execute(
         text("DELETE FROM post_comment_like WHERE user_id = :uid AND comment_id = :cid"),
         {"uid": user_id, "cid": comment_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("还没有点赞")
     await db.execute(
         text("UPDATE post_comment SET like_count = like_count - 1 WHERE id = :id AND like_count > 0"),
         {"id": comment_id},

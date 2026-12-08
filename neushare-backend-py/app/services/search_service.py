@@ -112,38 +112,51 @@ async def structured_page(db: AsyncSession, query: dict, page_num: int,
         params["keyword"] = keyword
 
     sort_by = query.get("sortBy") or ("relevance" if keyword else "new")
+    from_clause = rs._FROM
+    window = page_window(page_num, page_size)
+
+    def with_like(where_list, pms):
+        """去掉全文条件、改走 LIKE 的条件与参数（全文不可用或零命中时兜底）。"""
+        clause = ("(r.title LIKE CONCAT('%',:keyword,'%') OR r.description LIKE CONCAT('%',:keyword,'%') "
+                  "OR r.tags LIKE CONCAT('%',:keyword,'%'))")
+        pms = {k: v for k, v in pms.items() if k != "ft_kw"}
+        pms["keyword"] = keyword
+        return [w for w in where_list if "MATCH(" not in w] + [clause], pms
+
+    async def fetch(cols_sql, order_sql, where_list, pms):
+        where_str = " AND ".join(where_list)
+        total_ = (await db.execute(text(f"SELECT COUNT(*) {from_clause} WHERE {where_str}"), pms)).scalar() or 0
+        sql_ = f"SELECT {cols_sql} {from_clause} WHERE {where_str} ORDER BY {order_sql} LIMIT :size OFFSET :offset"
+        rows_ = (await db.execute(text(sql_), {**pms, "size": window.size, "offset": window.offset})).mappings().all()
+        return rows_, total_
+
+    def order_for(with_ft: bool) -> str:
+        if sort_by == "relevance" and with_ft:
+            return "relevance DESC, r.create_time DESC, r.id ASC"
+        if sort_by == "hot":
+            # 检索路径的并列由 id 决定（实测同分 0 播放的 56/57/58 按 id 升序），
+            # 与列表路径的 create_time 次序不同——两边 Java SQL 的执行计划本就不同。
+            return "r.view_count DESC, r.like_count DESC, r.id ASC"
+        return "r.create_time DESC, r.id ASC"
+
     cols = rs._SELECT_COLS
     if sort_by == "relevance" and use_ft:
         cols += ", MATCH(r.title, r.description, r.tags_text) AGAINST (:ft_kw IN NATURAL LANGUAGE MODE) AS relevance"
-        order = "relevance DESC, r.create_time DESC"
-    elif sort_by == "hot":
-        order = "r.view_count DESC, r.like_count DESC"
-    else:
-        order = "r.create_time DESC"
-
-    from_clause = rs._FROM
-    where_sql = " AND ".join(where)
-    window = page_window(page_num, page_size)
+    used_like = False
     try:
-        total = (await db.execute(text(f"SELECT COUNT(*) {from_clause} WHERE {where_sql}"), params)).scalar() or 0
-        sql = f"SELECT {cols} {from_clause} WHERE {where_sql} ORDER BY {order} LIMIT :size OFFSET :offset"
-        p = {**params, "size": window.size, "offset": window.offset}
-        rows = (await db.execute(text(sql), p)).mappings().all()
+        rows, total = await fetch(cols, order_for(use_ft), where, params)
     except Exception:
         # 全文索引存在但列/解析器异常时，退化为纯 LIKE，保证用户仍能搜到东西
         await db.rollback()
-        where = [w for w in where if "MATCH(" not in w]
-        params.pop("ft_kw", None)
-        if keyword:
-            where.append("(r.title LIKE CONCAT('%',:keyword,'%') OR r.description LIKE CONCAT('%',:keyword,'%') OR r.tags LIKE CONCAT('%',:keyword,'%'))")
-            params["keyword"] = keyword
-        cols = rs._SELECT_COLS
-        order = "r.create_time DESC"
-        where_sql = " AND ".join(where)
-        total = (await db.execute(text(f"SELECT COUNT(*) {from_clause} WHERE {where_sql}"), params)).scalar() or 0
-        sql = f"SELECT {cols} {from_clause} WHERE {where_sql} ORDER BY {order} LIMIT :size OFFSET :offset"
-        p = {**params, "size": window.size, "offset": window.offset}
-        rows = (await db.execute(text(sql), p)).mappings().all()
+        used_like = True
+        where, params = with_like(where, params)
+        rows, total = await fetch(rs._SELECT_COLS, order_for(False), where, params)
+    if use_ft and not used_like and total == 0 and keyword:
+        # ngram 分词对部分短英文词漏召回（实测搜索 "Java" 命中 0，而 LIKE 能命中 11 条），
+        # 零命中时退回 LIKE 再查一次，避免「库里明明有却搜不到」。
+        await db.rollback()
+        where, params = with_like(where, params)
+        rows, total = await fetch(rs._SELECT_COLS, order_for(False), where, params)
 
     records = [rs.to_resource_vo(dict(r)) for r in rows]
     if keyword:

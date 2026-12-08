@@ -18,6 +18,7 @@ from app.utils.paging import page_window
 from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.utils.common import fmt_dt, file_exists
+from app.utils.tx import retry_on_deadlock
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +28,9 @@ _ALLOWED_EXT = {
     "png", "jpg", "jpeg", "gif", "webp", "bmp",
     "mp3", "wav", "mp4", "avi", "mov",
 }
+
+# 上传分块大小：1 MB
+_UPLOAD_CHUNK = 1024 * 1024
 
 _SELECT_COLS = (
     "r.id, r.title, r.category_id, c.name AS category_name, r.type, r.content_url, "
@@ -74,9 +78,12 @@ def _order(sort_by: str) -> str:
     """原有契约：hot 按浏览+点赞，其余按时间倒序。
     relevance 排序由 search_service 在带全文表达式时单独处理，这里安全降级为时间序，
     避免旧库未建 ngram 索引时生成引用不存在列的 SQL。"""
+    # id/time 做确定性 tie-break：Java/MyBatis 侧 hot 并列时按创建时间倒序返回
+    # （实测 15/39、35/17 两组同分同赞，顺序由 create_time 决定）；
+    # 时间也相同时再按 id 升序，避免同分数据在两次请求间抖动（实测 118/119）。
     if sort_by == "hot":
-        return "r.view_count DESC, r.like_count DESC"
-    return "r.create_time DESC"
+        return "r.view_count DESC, r.like_count DESC, r.create_time DESC, r.id ASC"
+    return "r.create_time DESC, r.id ASC"
 
 
 def _build_where(status=None, category_id=None, keyword=None, user_id=None, force_status=None):
@@ -112,7 +119,7 @@ async def _paginate(db, where, params, order, page_num, page_size):
 
 @cached(key=lambda db, limit: f"res:hot:{limit}", ttl=60)
 async def get_hot(db: AsyncSession, limit: int) -> list:
-    sql = f"SELECT {_SELECT_COLS} {_FROM} WHERE r.status = 1 ORDER BY r.view_count DESC, r.like_count DESC LIMIT :limit"
+    sql = f"SELECT {_SELECT_COLS} {_FROM} WHERE r.status = 1 ORDER BY r.view_count DESC, r.like_count DESC, r.create_time DESC, r.id ASC LIMIT :limit"
     rows = (await db.execute(text(sql), {"limit": limit})).mappings().all()
     return [to_resource_vo(dict(r)) for r in rows]
 
@@ -135,24 +142,33 @@ async def increment_view(db, rid):
 
 async def search_page(db, page_num, page_size, keyword, sort_by="new"):
     where, params = _build_where(force_status=1, keyword=keyword)
-    return await _paginate(db, where, params, _order(sort_by), page_num, page_size)
+    # 检索路径的 hot 并列按 id 升序（实测同为 0 播放/0 点赞的 56/57/58），
+    # 列表路径则按 create_time 倒序——两边 Java SQL 的执行计划本就不同，不要合并。
+    order = ("r.view_count DESC, r.like_count DESC, r.id ASC" if sort_by == "hot"
+             else "r.create_time DESC, r.id ASC")
+    return await _paginate(db, where, params, order, page_num, page_size)
 
 
 async def get_user_resources(db, page_num, page_size, user_id):
     where, params = _build_where(user_id=user_id)
-    return await _paginate(db, where, params, "r.create_time DESC", page_num, page_size)
+    return await _paginate(db, where, params, "r.create_time DESC, r.id ASC", page_num, page_size)
 
 
 async def get_user_resources_by_status(db, page_num, page_size, user_id, status):
     """Public user-profile view: only published resources are visible."""
     where, params = _build_where(user_id=user_id, force_status=status)
-    return await _paginate(db, where, params, "r.create_time DESC", page_num, page_size)
+    return await _paginate(db, where, params, "r.create_time DESC, r.id ASC", page_num, page_size)
 
 
 # ---------------- upload + writes (mirrors ResourceServiceImpl create/update/delete/like) ----------------
 
 async def save_upload_file(file) -> str:
-    """Save an uploaded file to uploads dir; return stored filename (mirrors FileUploadUtil)."""
+    """Save an uploaded file to uploads dir; return stored filename (mirrors FileUploadUtil).
+
+    流式落盘 + 硬上限：``await file.read()`` 会把整个文件读进内存，一个 2 GB 的
+    上传就能把进程 OOM。这里按 1 MB 分块写，超过 ``MAX_UPLOAD_BYTES``（默认 50 MB）
+    立刻中止并删除半截文件。
+    """
     if file is None or not getattr(file, "filename", None):
         raise BusinessException("文件为空", 400)
     name = file.filename
@@ -160,13 +176,37 @@ async def save_upload_file(file) -> str:
     ext = name[dot + 1:].lower() if dot >= 0 else ""
     if not ext or ext not in _ALLOWED_EXT:
         raise BusinessException(f"不支持的文件类型：{ext if ext else '无扩展名'}", 400)
-    content = await file.read()
-    if not content:
-        raise BusinessException("文件为空", 400)
+
+    max_bytes = settings.max_upload_bytes
     filename = uuid.uuid4().hex + "." + ext
     upload_dir = settings.upload_dir.resolve()
     upload_dir.mkdir(parents=True, exist_ok=True)
-    (upload_dir / filename).write_bytes(content)
+    target = upload_dir / filename
+
+    size = 0
+    try:
+        with target.open("wb") as fh:
+            while True:
+                chunk = await file.read(_UPLOAD_CHUNK)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > max_bytes:
+                    raise BusinessException(
+                        f"文件过大（上限 {max_bytes // (1024 * 1024)} MB）", 400
+                    )
+                fh.write(chunk)
+    except BusinessException:
+        target.unlink(missing_ok=True)
+        raise
+    except OSError as e:  # 磁盘满 / 权限问题：别把 500 抛给用户
+        target.unlink(missing_ok=True)
+        log.error("保存上传文件失败 path=%s: %s", target, e)
+        raise BusinessException("文件保存失败，请稍后重试", 400)
+
+    if size == 0:
+        target.unlink(missing_ok=True)
+        raise BusinessException("文件为空", 400)
     return filename
 
 
@@ -259,6 +299,7 @@ async def delete(db, id_, user_id, role):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def like(db, resource_id, user_id):
     row = (await db.execute(
         text("SELECT id, upload_user_id, title FROM resource WHERE id = :id"), {"id": resource_id}
@@ -294,6 +335,7 @@ async def like(db, resource_id, user_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def unlike(db, resource_id, user_id):
     row = (await db.execute(
         text("SELECT id, upload_user_id FROM resource WHERE id = :id"), {"id": resource_id}
@@ -301,16 +343,15 @@ async def unlike(db, resource_id, user_id):
     if row is None:
         raise BusinessException("资源不存在")
     row = dict(row)
-    exist = (await db.execute(
-        text("SELECT id FROM resource_like WHERE user_id = :uid AND resource_id = :rid"),
-        {"uid": user_id, "rid": resource_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("未点赞该资源")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消时只有一个请求能减计数。
+    # 原「先查后删」会让 N 个并发取消各减一次（实测 1 条点赞被减了 10 次）。
+    result = await db.execute(
         text("DELETE FROM resource_like WHERE user_id = :uid AND resource_id = :rid"),
         {"uid": user_id, "rid": resource_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("未点赞该资源")
     await db.execute(
         text("UPDATE resource SET like_count = like_count - 1 WHERE id = :id AND like_count > 0"),
         {"id": resource_id},

@@ -29,15 +29,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
+import socket
 import sys
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.db import redis as redis_db
 from app.db.session import AsyncSessionLocal
 
 log = logging.getLogger("counter_calibration")
+
+# 多实例抢锁用的 Redis 键（TTL 1 小时，足够跑完一轮校准）
+_LOCK_KEY = "task:counter_calibration"
 
 # (可读名字, SQL)。顺序：先子表相关的资源/帖子计数，再用户维度汇总 ——
 # 因为 user.total_likes_received 依赖 resource.like_count 已经校准过。
@@ -127,14 +133,30 @@ def seconds_until(hour: int, now: datetime | None = None) -> float:
 
 
 async def daily_loop(hour: int | None = None) -> None:
-    """每天固定时点校准一次，直到任务被 cancel（应用退出）。"""
+    """每天固定时点校准一次，直到任务被 cancel（应用退出）。
+
+    多 worker / 多实例部署时每个进程都会起这个循环，靠 Redis 的 SET NX 抢锁
+    保证同一时刻只有一个进程真正执行（Redis 不可用时退化为「都执行」，
+    结果幂等，只是白跑几遍）。
+    """
     hour = settings.counter_calibration_hour if hour is None else hour
     log.info("计数校准已启用：每天 %02d:00 执行", hour)
     while True:
-        wait = seconds_until(hour)
+        wait = seconds_until(hour) + random.uniform(0, 60)  # 抖动，避免多实例整点齐发
         log.info("距离下次计数校准约 %.0f 分钟", wait / 60)
         await asyncio.sleep(wait)
-        log.info("计数校准完成：%s", await recalibrate())
+
+        acquired = await redis_db.raw_set_nx(_LOCK_KEY, socket.gethostname(), 3600)
+        if acquired is False:
+            log.info("计数校准已由其它实例执行，本进程跳过")
+            continue
+        try:
+            log.info("计数校准完成：%s", await recalibrate())
+        except Exception as e:  # noqa: BLE001 - 单次失败不能让后台循环退出
+            log.exception("计数校准异常：%s", e)
+        finally:
+            if acquired:
+                await redis_db.raw_delete(_LOCK_KEY)
 
 
 async def _cli(argv: list[str]) -> int:

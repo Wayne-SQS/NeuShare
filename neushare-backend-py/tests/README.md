@@ -12,20 +12,32 @@
 | `contract/golden/golden.json` | 黄金基准（由已下线的 Java 参考实现采集，**冻结不再重采**） |
 | `contract/FINDINGS.md` | M0 比对结论与缺陷清单 |
 | `contract/reports/` | 每次 diff 的 Markdown/JSON 报告（生成物，已 gitignore） |
+| `test_tx_retry.py` | 死锁重试器的确定性单测（伪造 1213/1205，不连库） |
+| `test_production_hardening.py` | 上线加固单测：迁移切分、JWT 吊销、限流窗口/锁定、上传上限、幂等回放（不连库/Redis） |
+| `stress/` | 极端压测（并发/竞态/断网/暴力输入），**会改库**，见 `stress/README.md` |
 
 ## 运行
 
 ```bash
-# 只读契约回归（CI 用）
+# 纯单测（不需要数据库，CI 的 backend job 跑这个）
+.venv/Scripts/python.exe -m pytest tests -q --ignore=tests/contract
+
+# 只读契约回归（CI 用；必须先灌种子数据）
 CONTRACT_BASE_URL=http://127.0.0.1:8080 .venv/Scripts/python.exe -m pytest tests/contract -q
 
 # 需要写用例时（必须指向可丢弃的数据库）
 CONTRACT_BASE_URL=http://127.0.0.1:8082 CONTRACT_ALLOW_WRITES=1 \
     .venv/Scripts/python.exe -m pytest tests/contract -q
+
+# 极端压测（会改库，跑完要重新灌种子）
+.venv/Scripts/python.exe tests/stress/run_stress.py --scenario all
 ```
 
 前提：被测数据库处于**种子态**。`/api/resource/detail/{id}` 会自增浏览量，
 不重置数据库直接重跑会产生假差异。CI 里"每次跑前重新灌种子数据"即可。
+
+> ⚠️ 契约回归会在 1 分钟内登录 3~4 次；登录限流阈值是「同账号 10 次/分钟」，
+> 连续反复跑同一套用例时如果撞到 429，等一分钟后重试或清 Redis 的 `rl:login:*`。
 
 ## 采集基准
 

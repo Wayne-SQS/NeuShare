@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.exceptions import BusinessException
 from app.services import resource_service, notification_service
 from app.utils.paging import page_window
+from app.utils.tx import retry_on_deadlock
 
 _SEL_COLS = (
     "r.id, r.title, r.category_id, r.type, r.content_url, r.description, r.cover_url, "
@@ -20,6 +21,7 @@ _FROM = (
 )
 
 
+@retry_on_deadlock()
 async def add(db, user_id, resource_id):
     r = (await db.execute(
         text("SELECT id, upload_user_id, title FROM resource WHERE id = :id"), {"id": resource_id}
@@ -53,17 +55,16 @@ async def add(db, user_id, resource_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def remove(db, user_id, resource_id):
-    exist = (await db.execute(
-        text("SELECT id FROM favorite WHERE user_id = :uid AND resource_id = :rid"),
-        {"uid": user_id, "rid": resource_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("未收藏该资源")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消只减一次计数（原「先查后删」会多减）
+    result = await db.execute(
         text("DELETE FROM favorite WHERE user_id = :uid AND resource_id = :rid"),
         {"uid": user_id, "rid": resource_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("未收藏该资源")
     await db.execute(
         text("UPDATE resource SET favorite_count = favorite_count - 1 WHERE id = :id AND favorite_count > 0"),
         {"id": resource_id},

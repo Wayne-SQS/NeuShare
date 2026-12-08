@@ -1,13 +1,18 @@
-fastapi>=0.115
-uvicorn[standard]
-sqlalchemy[asyncio]>=2.0
-asyncmy>=0.2
-cryptography
-redis>=5
-pyjwt>=2
-bcrypt>=4
-python-multipart
-python-dotenv
-httpx
-pytest
-pytest-asyncio
+# NeuShare 主后端运行时依赖（Docker 镜像只装这一份）
+#
+# 原则：只锁大版本上限，补丁版本交给 pip 解析。
+# 之前的 `fastapi>=0.115` 这种裸下限会让镜像不可复现 —— 半年后重新 build
+# 可能装进一个破坏性版本，直接起不来。上限 = 挡住下一个大版本。
+fastapi>=0.115,<1
+uvicorn[standard]>=0.34,<1
+sqlalchemy[asyncio]>=2.0,<3
+asyncmy>=0.2,<1
+cryptography>=42,<53
+redis>=5,<9
+pyjwt>=2.10,<3
+bcrypt>=4,<6
+python-multipart>=0.0.9,<1
+python-dotenv>=1.0,<2
+
+# 可选：配了 SENTRY_DSN 才真正加载（代码里是 guarded import，缺了不影响启动）
+sentry-sdk[fastapi]>=2.19,<3

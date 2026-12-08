@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.exceptions import BusinessException
 from app.services import notification_service
 from app.utils.paging import page_window
+from app.utils.tx import retry_on_deadlock
 
 _USER_COLS = "u.id, u.username, u.role, u.nickname, u.avatar_url, u.college, u.grade, u.status"
 
@@ -22,6 +23,7 @@ def _user_vo(row: dict) -> dict:
     }
 
 
+@retry_on_deadlock()
 async def add(db, follower_id, followed_id):
     if follower_id == followed_id:
         raise BusinessException("不能关注自己")
@@ -51,17 +53,16 @@ async def add(db, follower_id, followed_id):
     await db.commit()
 
 
+@retry_on_deadlock()
 async def remove(db, follower_id, followed_id):
-    exist = (await db.execute(
-        text("SELECT id FROM follow WHERE follower_id = :fid AND followed_id = :eid"),
-        {"fid": follower_id, "eid": followed_id},
-    )).scalar()
-    if exist is None:
-        raise BusinessException("未关注该用户")
-    await db.execute(
+    # 删除先行 + rowcount 判定：并发重复取消只减一次计数（原「先查后删」会多减）
+    result = await db.execute(
         text("DELETE FROM follow WHERE follower_id = :fid AND followed_id = :eid"),
         {"fid": follower_id, "eid": followed_id},
     )
+    if result.rowcount == 0:
+        await db.rollback()
+        raise BusinessException("未关注该用户")
     await db.execute(
         text("UPDATE user SET following_count = following_count - 1 WHERE id = :id AND following_count > 0"),
         {"id": follower_id},
