@@ -25,6 +25,8 @@ import re
 from langchain_core.messages import AIMessage, RemoveMessage, ToolMessage
 
 from app.agent.graph import get_agent
+from app.agent.history import seed_thread
+from app.agent.middleware.resilience import mark_tokens_emitted, reset_tokens_emitted
 
 # 兼容模式（无 thread_id）的历史窗口
 HISTORY_WINDOW = 8
@@ -112,10 +114,13 @@ def _stats_payload(
     }
 
 
-def _thread_messages(agent, config) -> list:
-    """读 checkpoint 线程里已有的消息（线程不存在时返回空列表）。"""
+async def _thread_messages(agent, config) -> list:
+    """读 checkpoint 线程里已有的消息（线程不存在时返回空列表）。
+
+    用 ``aget_state``：部署用 AsyncSqliteSaver，同步 API 会抛错。
+    """
     try:
-        snap = agent.get_state(config)
+        snap = await agent.aget_state(config)
         return list((snap.values or {}).get("messages") or [])
     except Exception:  # noqa: BLE001
         return []
@@ -155,13 +160,13 @@ def _format_messages_for_summary(messages: list) -> str:
     return "\n".join(lines)
 
 
-async def _summarize(messages: list, existing_summary: str) -> str:
+async def _summarize(messages: list, existing_summary: str, api_key: str = "") -> str:
     """把旧消息交给模型归纳。失败时抛异常，由调用方决定不做删除。"""
     from app.agent.llm import get_llm  # 延迟导入，避免与 graph 的循环依赖
 
     if not messages:
         return existing_summary or ""
-    llm = get_llm(thinking=False, reasoning_effort="low")
+    llm = get_llm(thinking=False, reasoning_effort="low", api_key=api_key or None)
     prompt = SUMMARY_PROMPT.format(
         existing_summary=existing_summary or "（无）",
         messages=_format_messages_for_summary(messages),
@@ -171,7 +176,7 @@ async def _summarize(messages: list, existing_summary: str) -> str:
 
 
 async def _compact_thread(
-    agent, config, existing_summary: str = "", force: bool = False
+    agent, config, existing_summary: str = "", force: bool = False, api_key: str = ""
 ) -> tuple[str, bool]:
     """超限时先归纳、再删除；**绝不硬截断**。
 
@@ -179,160 +184,93 @@ async def _compact_thread(
     返回 (新摘要, 是否发生压缩)。摘要生成失败时保持原样：
     宁可上下文继续增长，也不删掉没有归纳过的消息。
     """
-    msgs = _thread_messages(agent, config)
+    msgs = await _thread_messages(agent, config)
     if len(msgs) <= KEEP_AFTER_TRIM:
         return existing_summary, False
     if not force and len(msgs) <= MAX_STATE_MESSAGES:
         return existing_summary, False
 
     old = msgs[:-KEEP_AFTER_TRIM]
-    summary = await _summarize(old, existing_summary)
+    summary = await _summarize(old, existing_summary, api_key=api_key)
     removals = [
         RemoveMessage(id=m.id) for m in old if getattr(m, "id", None)
     ]
     if not removals:
         return existing_summary, False
     # 摘要与删除必须原子地一起写入：不允许出现「删了但摘要没写」的中间态
-    agent.update_state(config, {"messages": removals, "summary": summary})
+    await agent.aupdate_state(config, {"messages": removals, "summary": summary})
     return summary, True
 
+def _interrupt_payload(raw) -> dict:
+    """把 LangGraph 的 Interrupt 对象转成前端可渲染的 dict。"""
+    item = raw[0] if isinstance(raw, (list, tuple)) and raw else raw
+    value = getattr(item, "value", item)
+    if isinstance(value, dict):
+        return value
+    return {"kind": "unknown", "payload": value}
 
-async def stream_answer(
-    question: str,
-    history: list | None = None,
-    resource_id: int | None = None,
-    thinking: bool = False,
-    reasoning_effort: str | None = None,
-    turn: int = 1,
-    thread_id: str | None = None,
-    command: str | None = None,
-    memory_text: str = "",
+
+def _last_ai_text(messages) -> str:
+    for msg in reversed(messages or []):
+        if isinstance(msg, AIMessage):
+            text = _message_text(msg)
+            if text.strip():
+                return text
+    return ""
+
+
+async def _graph_events(
+    agent,
+    graph_input,
+    config,
+    *,
+    turn: int,
+    thinking: bool,
+    reasoning_effort: str | None,
+    context_messages: int,
+    context_tokens_est: int,
+    summary: str = "",
+    compacted: bool = False,
 ):
-    user_content = question
-    if resource_id:
-        user_content += (
-            f"\n\n[上下文] 用户当前正在查看资源 ID={resource_id}，"
-            f"请优先围绕该资料检索并回答。"
-        )
-    # 语义指令只约束本轮，不写入会话历史（历史由 checkpointer 保存）
-    if command in COMMAND_HINTS:
-        user_content += COMMAND_HINTS[command]
+    """跑一次图，按事件契约吐 (event_type, payload)。
 
-    config = {"configurable": {"thread_id": thread_id}} if thread_id else None
-
-    # 先建 agent 并读线程存量：压缩与上下文规模都在真正调用模型前完成
-    agent = None
-    state_messages: list = []
-    summary = ""
-    compacted = False
-    if thread_id:
-        try:
-            agent = get_agent(thinking, reasoning_effort)
-            snap = agent.get_state(config)
-            values = (snap.values or {}) if snap else {}
-            state_messages = list(values.get("messages") or [])
-            summary = values.get("summary") or ""
-            # 先归纳再删除；压缩失败则保持原样（catch 后不删任何消息）。
-            # /压缩 指令用 force=True：即使没超限也立刻压缩。
-            summary, compacted = await _compact_thread(
-                agent, config, summary, force=(command == "compact")
-            )
-            if compacted:
-                state_messages = state_messages[-KEEP_AFTER_TRIM:]
-        except Exception:  # noqa: BLE001
-            # 压缩失败不影响本轮回答；也绝不回退成硬截断
-            pass
-
-    if thread_id:
-        # checkpoint 模式：只送本轮新消息，历史由 checkpointer 恢复
-        context_messages = len(state_messages) + 1
-        context_tokens_est = (
-            sum(estimate_tokens(_message_text(m)) for m in state_messages)
-            + estimate_tokens(user_content)
-        )
-        payload_messages = [{"role": "user", "content": user_content}]
-    else:
-        # 兼容模式：调用方传历史（旧行为，单测用）
-        history_msgs = [
-            {"role": h.get("role"), "content": h.get("content", "")}
-            for h in (history or [])[-HISTORY_WINDOW:]
-        ]
-        context_messages = len(history_msgs) + 1
-        context_tokens_est = (
-            sum(estimate_tokens(m["content"]) for m in history_msgs)
-            + estimate_tokens(user_content)
-        )
-        payload_messages = history_msgs + [
-            {"role": "user", "content": user_content}
-        ]
-
-    collected = {"content": "", "sources": [], "resources": [], "web_sources": []}
+    stream_answer 与 stream_resume 共用这一段：两者只有「图输入」不同
+    （新消息 dict vs ``Command(resume=...)``），事件处理必须完全一致。
+    """
+    collected = {
+        "content": "",
+        "sources": [],
+        "resources": [],
+        "web_sources": [],
+        "interrupted": False,
+    }
     seen_note, seen_res, seen_web = set(), set(), set()
     input_tokens = output_tokens = 0
     reasoning_chars = 0
-
-    # /压缩 指令：只做一次归纳压缩，不调用模型回答。
-    # 前端据此显示「已压缩」并结束本轮，不产生助手消息。
-    if command == "compact":
-        if not thread_id:
-            yield ("notice", "当前会话没有可压缩的上下文")
-        compact_stats = _stats_payload(
-            turn=turn,
-            context_messages=len(state_messages),
-            context_tokens_est=sum(
-                estimate_tokens(_message_text(m)) for m in state_messages
-            ),
-            input_tokens=0,
-            output_tokens=0,
-            thinking=thinking,
-            reasoning_effort=reasoning_effort,
-            phase="end",
-        )
-        compact_stats["summary_chars"] = len(summary)
-        compact_stats["compacted"] = bool(compacted)
-        compact_stats["has_usage"] = False
-        yield ("stats", compact_stats)
-        yield ("done", collected)
-        return
-
-    # 流开始先推一次上下文规模：此时 usage 还没回来，token 计数为 0
-    yield (
-        "stats",
-        _stats_payload(
-            turn=turn,
-            context_messages=context_messages,
-            context_tokens_est=context_tokens_est,
-            input_tokens=0,
-            output_tokens=0,
-            thinking=thinking,
-            reasoning_effort=reasoning_effort,
-            phase="start",
-        ),
-    )
-
     final_state: dict = {}
+    interrupted: dict | None = None
+    errored = False
+
+    reset_tokens_emitted()
 
     try:
-        if agent is None:
-            agent = get_agent(thinking, reasoning_effort)
-        payload = {
-            "messages": payload_messages,
-            "turn": turn,
-            "thinking": thinking,
-            "reasoning_effort": reasoning_effort or "",
-            "context_tokens_est": context_tokens_est,
-            "memory": memory_text or "",
-        }
-        # 两个流模式一起开：
-        #   messages —— 逐 token / 工具事件，给前端打字机用
-        #   values   —— 每一步的完整图状态，结束时读 NeushareAgentState 里的业务字段
+        # 三个流模式：
+        #   messages —— 逐 token / 工具事件（打字机）
+        #   values   —— 每一步的完整图状态（读 turn/summary/guard）
+        #   updates  —— 中断事件（__interrupt__）只有这个模式能拿到
         async for mode, chunk in agent.astream(
-            payload, config=config, stream_mode=["messages", "values"]
+            graph_input, config=config, stream_mode=["messages", "values", "updates"]
         ):
             if mode == "values":
                 final_state = chunk or {}
                 continue
-            # 0.2.x 的 messages 模式是 (message, metadata) 二元组；防御非常规返回
+            if mode == "updates":
+                if isinstance(chunk, dict) and "__interrupt__" in chunk:
+                    interrupted = _interrupt_payload(chunk.get("__interrupt__"))
+                    collected["interrupted"] = True
+                    yield ("interrupt", interrupted)
+                continue
+            # messages 模式是 (message, metadata) 二元组；防御非常规返回
             if not (isinstance(chunk, tuple) and len(chunk) == 2):
                 continue
             msg, _meta = chunk
@@ -354,6 +292,7 @@ async def stream_answer(
                     delta = content or ""
                 if delta:
                     collected["content"] += delta
+                    mark_tokens_emitted()
                     yield ("token", delta)
 
                 # 流式下 usage 通常只在最后一个 chunk 出现，覆盖式读取即可
@@ -363,7 +302,7 @@ async def stream_answer(
             elif isinstance(msg, ToolMessage):
                 try:
                     data = json.loads(msg.content)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     data = {}
                 if isinstance(data, dict):
                     if data.get("notes"):
@@ -395,11 +334,22 @@ async def stream_answer(
                         if data.get("mode") in ("unavailable", "mock"):
                             yield ("notice", data.get("note") or "联网检索当前不可用")
     except Exception as e:  # noqa: BLE001
+        errored = True
         yield ("error", str(e))
 
+    # guard 拦截 / after_agent 兜底都不经过模型，messages 流里收不到正文；
+    # 这里补发一次，否则前端就是一片空白（docs/10 §3.3 的已知坑）。
+    if not errored and not interrupted and not collected["content"]:
+        tail_text = _last_ai_text(final_state.get("messages"))
+        if tail_text:
+            guard = final_state.get("guard") or {}
+            if guard.get("blocked"):
+                yield ("notice", "本轮请求已被安全策略拦截")
+            collected["content"] = tail_text
+            mark_tokens_emitted()
+            yield ("token", tail_text)
+
     # 优先从图状态（NeushareAgentState）读运行时字段；values 流缺失时退回本地值。
-    # 这就是「用 runtime 读 state」的落点：turn/thinking/context 都随图走，
-    # 而不是只靠函数参数旁路传递。
     state_msgs = final_state.get("messages") or []
     final_turn = int(final_state.get("turn") or turn)
     final_ctx_messages = len(state_msgs) if state_msgs else context_messages
@@ -425,5 +375,218 @@ async def stream_answer(
     # 压缩状态透出给前端：summary_chars=0 且 compacted=false 表示本轮没压缩
     final_stats["summary_chars"] = len(final_summary)
     final_stats["compacted"] = bool(compacted or final_summary)
+    guard_state = final_state.get("guard") or {}
+    final_stats["guard_blocked"] = bool(guard_state.get("blocked"))
+    final_stats["guard_code"] = str(guard_state.get("code") or "")
+    final_stats["retries"] = 0
     yield ("stats", final_stats)
     yield ("done", collected)
+
+
+async def stream_answer(
+    question: str,
+    history: list | None = None,
+    resource_id: int | None = None,
+    thinking: bool = False,
+    reasoning_effort: str | None = None,
+    turn: int = 1,
+    thread_id: str | None = None,
+    command: str | None = None,
+    memory_text: str = "",
+    api_key: str = "",
+    tavily_key: str = "",
+    seed_rows: list | None = None,
+):
+    user_content = question
+    if resource_id:
+        user_content += (
+            f"\n\n[上下文] 用户当前正在查看资源 ID={resource_id}，"
+            f"请优先围绕该资料检索并回答。"
+        )
+    # 语义指令只约束本轮，不写入会话历史（历史由 checkpointer 保存）
+    if command in COMMAND_HINTS:
+        user_content += COMMAND_HINTS[command]
+
+    config = {"configurable": {"thread_id": thread_id}} if thread_id else None
+
+    # 先建 agent 并读线程存量：压缩与上下文规模都在真正调用模型前完成
+    agent = None
+    state_messages: list = []
+    summary = ""
+    compacted = False
+    if thread_id:
+        try:
+            agent = get_agent(thinking, reasoning_effort, api_key, tavily_key)
+            snap = await agent.aget_state(config)
+            values = (snap.values or {}) if snap else {}
+            state_messages = list(values.get("messages") or [])
+            # 线程为空（进程重启 / 换 worker）但 DB 有历史：把最近若干条回填进图状态，
+            # 否则模型只看得到本轮问题，用户会觉得「它失忆了」。
+            if not state_messages and seed_rows:
+                state_messages = await seed_thread(agent, config, seed_rows, turn=turn)
+            summary = values.get("summary") or ""
+            # 先归纳再删除；压缩失败则保持原样（catch 后不删任何消息）。
+            # /压缩 指令用 force=True：即使没超限也立刻压缩。
+            summary, compacted = await _compact_thread(
+                agent, config, summary, force=(command == "compact"), api_key=api_key
+            )
+            if compacted:
+                state_messages = state_messages[-KEEP_AFTER_TRIM:]
+        except Exception:  # noqa: BLE001
+            # 压缩失败不影响本轮回答；也绝不回退成硬截断
+            pass
+
+    if thread_id:
+        # checkpoint 模式：只送本轮新消息，历史由 checkpointer 恢复
+        context_messages = len(state_messages) + 1
+        context_tokens_est = (
+            sum(estimate_tokens(_message_text(m)) for m in state_messages)
+            + estimate_tokens(user_content)
+        )
+        payload_messages = [{"role": "user", "content": user_content}]
+    else:
+        # 兼容模式：调用方传历史（旧行为，单测用）
+        history_msgs = [
+            {"role": h.get("role"), "content": h.get("content", "")}
+            for h in (history or [])[-HISTORY_WINDOW:]
+        ]
+        context_messages = len(history_msgs) + 1
+        context_tokens_est = (
+            sum(estimate_tokens(m["content"]) for m in history_msgs)
+            + estimate_tokens(user_content)
+        )
+        payload_messages = history_msgs + [
+            {"role": "user", "content": user_content}
+        ]
+
+    # /压缩 指令：只做一次归纳压缩，不调用模型回答。
+    # 前端据此显示「已压缩」并结束本轮，不产生助手消息。
+    if command == "compact":
+        compact_stats = _stats_payload(
+            turn=turn,
+            context_messages=len(state_messages),
+            context_tokens_est=sum(
+                estimate_tokens(_message_text(m)) for m in state_messages
+            ),
+            input_tokens=0,
+            output_tokens=0,
+            thinking=thinking,
+            reasoning_effort=reasoning_effort,
+            phase="end",
+        )
+        if not thread_id:
+            yield ("notice", "当前会话没有可压缩的上下文")
+        compact_stats["summary_chars"] = len(summary)
+        compact_stats["compacted"] = bool(compacted)
+        compact_stats["has_usage"] = False
+        yield ("stats", compact_stats)
+        yield ("done", {"content": "", "sources": [], "resources": [],
+                        "web_sources": [], "interrupted": False})
+        return
+
+    # 流开始先推一次上下文规模：此时 usage 还没回来，token 计数为 0
+    yield (
+        "stats",
+        _stats_payload(
+            turn=turn,
+            context_messages=context_messages,
+            context_tokens_est=context_tokens_est,
+            input_tokens=0,
+            output_tokens=0,
+            thinking=thinking,
+            reasoning_effort=reasoning_effort,
+            phase="start",
+        ),
+    )
+
+    if agent is None:
+        agent = get_agent(thinking, reasoning_effort, api_key, tavily_key)
+    payload = {
+        "messages": payload_messages,
+        "turn": turn,
+        "thinking": thinking,
+        "reasoning_effort": reasoning_effort or "",
+        "context_tokens_est": context_tokens_est,
+        "memory": memory_text or "",
+    }
+
+    async for event in _graph_events(
+        agent,
+        payload,
+        config,
+        turn=turn,
+        thinking=thinking,
+        reasoning_effort=reasoning_effort,
+        context_messages=context_messages,
+        context_tokens_est=context_tokens_est,
+        summary=summary,
+        compacted=compacted,
+    ):
+        yield event
+
+
+async def has_pending_interrupt(agent, config) -> bool:
+    """线程里是否有挂起的 interrupt（恢复接口据此返回 409）。
+
+    必须用 ``aget_state``：部署用的是 AsyncSqliteSaver，同步 ``get_state`` 会抛
+    「does not support sync methods」，被 except 吞掉后就会误判成「没有中断」——
+    这正是重启后 resume 一直 409 的原因。
+    """
+    try:
+        snap = await agent.aget_state(config)
+    except Exception:  # noqa: BLE001
+        return False
+    for task in getattr(snap, "tasks", ()) or ():
+        if getattr(task, "interrupts", None):
+            return True
+    return False
+
+
+async def stream_resume(
+    thread_id: str,
+    resume,
+    *,
+    thinking: bool = False,
+    reasoning_effort: str | None = None,
+    api_key: str = "",
+    tavily_key: str = "",
+    turn: int = 1,
+):
+    """恢复一次挂起的中断：图输入换成 ``Command(resume=...)``，事件契约不变。"""
+    from langgraph.types import Command
+
+    agent = get_agent(thinking, reasoning_effort, api_key, tavily_key)
+    config = {"configurable": {"thread_id": thread_id}}
+    snap = await agent.aget_state(config)
+    values = (snap.values or {}) if snap else {}
+    state_messages = list(values.get("messages") or [])
+    summary = values.get("summary") or ""
+    context_messages = len(state_messages)
+    context_tokens_est = sum(estimate_tokens(_message_text(m)) for m in state_messages)
+
+    yield (
+        "stats",
+        _stats_payload(
+            turn=turn,
+            context_messages=context_messages,
+            context_tokens_est=context_tokens_est,
+            input_tokens=0,
+            output_tokens=0,
+            thinking=thinking,
+            reasoning_effort=reasoning_effort,
+            phase="start",
+        ),
+    )
+
+    async for event in _graph_events(
+        agent,
+        Command(resume=resume),
+        config,
+        turn=turn,
+        thinking=thinking,
+        reasoning_effort=reasoning_effort,
+        context_messages=context_messages,
+        context_tokens_est=context_tokens_est,
+        summary=summary,
+    ):
+        yield event

@@ -16,6 +16,9 @@ PyMySQL>=1.1
 # ---- HTTP ----
 httpx>=0.28
 
+# ---- Redis（限流跨 worker 共享；缺失时自动退化为进程内）----
+redis>=5,<9
+
 # ---- LangChain 生态（1.x 线）----
 langchain>=1.4,<2
 langchain-core>=1.6,<2
@@ -23,6 +26,9 @@ langchain-openai>=1.6,<2
 langgraph>=1.2,<2
 langchain-community>=0.4
 langchain-text-splitters>=1.0
+
+# ---- Checkpointer（sqlite：重启后仍能 resume 未决中断）----
+langgraph-checkpoint-sqlite>=3,<4
 
 # ---- 向量检索 ----
 # 注意：faiss-cpu 官方 wheel 对 Python 版本敏感，装不上时 pip 会回退源码编译

@@ -71,7 +71,7 @@ def test_agent_uses_checkpointer_and_isolated_threads():
     from app.agent.graph import get_checkpointer, thread_id_for
 
     assert get_checkpointer() is not None
-    assert thread_id_for(7, 42) == "u7:c42"
+    assert thread_id_for(7, 42) == "v2:u7:c42"
     # 不同用户 / 不同会话必须是不同线程
     assert thread_id_for(7, 42) != thread_id_for(8, 42)
     assert thread_id_for(7, 42) != thread_id_for(7, 43)
@@ -79,7 +79,7 @@ def test_agent_uses_checkpointer_and_isolated_threads():
         os.path.join(os.path.dirname(__file__), "..", "app", "agent", "graph.py"),
         encoding="utf-8",
     ).read()
-    assert "checkpointer=_CHECKPOINTER" in src
+    assert "checkpointer=ckpt.get_checkpointer()" in src
 
 
 def test_thread_trim_thresholds_are_sane():

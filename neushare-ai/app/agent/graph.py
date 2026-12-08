@@ -11,34 +11,37 @@ from langchain.agents import AgentState, create_agent
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
 from langchain_core.messages import SystemMessage
 from langchain_core.tools import tool
-from langgraph.checkpoint.memory import InMemorySaver
 
+from app.agent import checkpointer as ckpt
 from app.agent.guardrails import SYSTEM_PROMPT, format_tool_result, web_search
 from app.agent.llm import get_llm
 from app.agent.tools import retrieve_notes, search_resources
+from app.agent.middleware import ask_user_tool, build_middleware
 
-# 全局单例 checkpointer：一个存储后端，按 thread_id 隔离会话。
-# 生产环境换 SqliteSaver / PostgresSaver 即可（接口一致），不必改调用方。
-_CHECKPOINTER = InMemorySaver()
+# 说明：saver 在 FastAPI lifespan 里初始化（AsyncSqliteSaver 必须建在事件循环内），
+# 因此这里不在模块导入时固化实例，统一走 ckpt.get_checkpointer()。
 
 
 def get_checkpointer():
-    return _CHECKPOINTER
+    return ckpt.get_checkpointer()
 
 
 def thread_id_for(user_id: int | str, conversation_id: int | str) -> str:
     """会话级线程键：同一用户同一会话 = 同一条 checkpoint 线程。
 
+    ``v2:`` 前缀是换 SqliteSaver 时加的：旧 saver 的序列化不兼容，旧键自然过期；
+    旧会话的文本历史由 history.seed_thread 从 MySQL 回填，用户不会「换个话题就失忆」。
+
     新建会话拿到新的 conversation_id → 新的 thread_id → 上下文从零开始；
     删除会话时用同一个键清掉线程数据，避免内存里留下孤儿历史。
     """
-    return f"u{user_id}:c{conversation_id}"
+    return f"v2:u{user_id}:c{conversation_id}"
 
 
 def drop_thread(user_id: int | str, conversation_id: int | str) -> None:
     """删除会话时清掉对应 checkpoint 线程（不支持时静默跳过）。"""
     try:
-        _CHECKPOINTER.delete_thread(thread_id_for(user_id, conversation_id))
+        ckpt.get_checkpointer().delete_thread(thread_id_for(user_id, conversation_id))
     except Exception:  # noqa: BLE001
         pass
 
@@ -62,6 +65,12 @@ class NeushareAgentState(AgentState):
     summary: str
     # 跨会话长期记忆（用户偏好/目标/进度），由 stream.py 每轮从 MySQL 召回后写入
     memory: str
+    # 脱敏映射（占位符 -> 原文）：只在图内使用，不写日志、不进 SSE
+    pii_map: dict
+    # 本轮输入合法性判定结果（before_agent 写入，stats 透出原因码）
+    guard: dict
+    # 当前挂起的 interrupt（恢复后清空）
+    interrupt: dict | None
 
 
 def build_prompt(state) -> list:
@@ -97,31 +106,54 @@ def neushare_prompt(request: ModelRequest) -> SystemMessage:
     return build_prompt(request.state or {})[0]
 
 
-@tool("web_search")
-def web_search_tool(query: str) -> str:
-    """联网检索公开网页。涉及时效性问题（最新/今年/官网/招生简章/考试时间/政策/版本更新）时使用。
-    返回 mode=tavily|unavailable|mock；不可用时必须如实告知用户，绝不编造网页结果。"""
-    return format_tool_result(web_search(query))
+def make_web_search_tool(api_key: str = ""):
+    """按用户 Key 现做一个 web_search 工具。
+
+    工具是在建图时绑定的闭包，所以「不同用户不同 Tavily Key」只能靠
+    每个 (thinking, effort, key) 组合各自建图 —— 这也是 agent 缓存键要带 Key 指纹的原因。
+    """
+
+    @tool("web_search")
+    def web_search_tool(query: str) -> str:
+        """联网检索公开网页。涉及时效性问题（最新/今年/官网/招生简章/考试时间/政策/版本更新）时使用。
+        返回 mode=tavily|unavailable|mock；不可用时必须如实告知用户，绝不编造网页结果。"""
+        return format_tool_result(web_search(query, api_key=api_key or None))
+
+    return web_search_tool
 
 
-# 按 (thinking, effort) 缓存 agent：思考开关是每轮请求的参数，
-# 复用同一个图实例会锁死首次构建时的模型配置，所以这里最多缓存 4 个组合。
-_agents: dict[tuple[bool, str], object] = {}
-_AGENT_CACHE_MAX = 4
+# 按 (thinking, effort, 平台/用户 Key 指纹) 缓存 agent：思考开关是每轮请求的参数，
+# 复用同一个图实例会锁死首次构建时的模型配置；BYOK 下 Key 也不同，必须按指纹分开。
+_agents: dict[tuple, object] = {}
+_AGENT_CACHE_MAX = 8
 
 
-def get_agent(thinking: bool = False, reasoning_effort: str | None = None):
-    key = (bool(thinking), reasoning_effort or "")
+def get_agent(
+    thinking: bool = False,
+    reasoning_effort: str | None = None,
+    api_key: str = "",
+    tavily_key: str = "",
+):
+    from app.services.byok import fingerprint  # 延迟导入，避免 config 初始化顺序耦合
+
+    key = (bool(thinking), reasoning_effort or "", fingerprint(api_key), fingerprint(tavily_key))
     agent = _agents.get(key)
     if agent is None:
         if len(_agents) >= _AGENT_CACHE_MAX:
             _agents.clear()
         agent = create_agent(
-            model=get_llm(thinking, reasoning_effort),
-            tools=[retrieve_notes, search_resources, web_search_tool],
-            middleware=[neushare_prompt],
+            model=get_llm(thinking, reasoning_effort, api_key or None),
+            tools=[
+                retrieve_notes,
+                search_resources,
+                make_web_search_tool(tavily_key),
+                ask_user_tool,
+            ],
+            middleware=build_middleware(
+                thinking, reasoning_effort, api_key, neushare_prompt
+            ),
             state_schema=NeushareAgentState,
-            checkpointer=_CHECKPOINTER,
+            checkpointer=ckpt.get_checkpointer(),
         )
         _agents[key] = agent
     return agent

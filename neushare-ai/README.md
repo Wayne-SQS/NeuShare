@@ -13,11 +13,14 @@ Vue 前端把 `/ai` 代理到本服务、`/api` 代理到主后端。
 | JWT 鉴权（共享 `JWT_SECRET`）、`ai_conversation`/`ai_message` 会话 CRUD、按用户限流、管理员重建索引 | Python 主干分支 |
 | FAISS + 中文 embedding 笔记/资源检索、流式 SSE、非流式兜底、资料上下文注入 | Python 主干分支 |
 | 三级降级（tavily / unavailable / mock）、**不编造**、来源分渠道（站内 #ID / 联网 URL）、不可信网页内容防护、防幻觉 system prompt、health 自检、测试 | master |
-| BYOK 用户自带 Key | master 设计 → 落在**主后端** `/api/ai/config`（AES-256-GCM），AI 侧取用 |
+| BYOK 用户自带 Key | 主后端 `/api/ai/config`（AES-256-GCM）加密存；AI 侧每轮经 `/api/ai/config/internal` 取明文，60 s TTL 缓存，取不到回落平台 Key |
+| 会话历史回填 | checkpoint 线程为空（重启 / 换 worker）时，用 `ai_message` 最近 16 条回填图状态 |
 
-刻意**没有**移植 master 的 `SummarizationMiddleware` / `dynamic_prompt` / `InMemoryStore`：
-master 锁 LangChain 1.4 / LangGraph 1.2，本服务锁 0.3.x / 0.2.x，API 不兼容，硬套会启动失败。
-上下文窗口保护改用 SQL 会话历史的最近 8 条截断（见 `main.py::_recent_history`）。
+全站已统一 **LangChain 1.4 / LangGraph 1.2**：`create_agent` + `dynamic_prompt` 中间件
+（摘要与长期记忆注入），checkpointer 按 `thread_id` 隔离会话。
+master 的 `SummarizationMiddleware` / `InMemoryStore` 仍未移植——自研「六类摘要」有单测锁定，
+InMemoryStore 是内存态、不满足跨会话记忆（改用 MySQL 的 `ai_user_memory`）。
+中间件栈方案见 [`docs/10-智能体中间件设计.md`](../docs/10-智能体中间件设计.md)。
 
 ## 从零跑起来
 
@@ -55,10 +58,12 @@ uvicorn app.main:app --reload --port 8000
 | DELETE | `/ai/conversations/{id}` | 删除会话 |
 | POST | `/ai/chat` | 非流式对话（测试 / 兜底用） |
 | POST | `/ai/chat/stream` | SSE 流式对话 |
+| POST | `/ai/chat/resume` | 恢复挂起的中断（ask_user 提问 / 工具审批），无挂起时 409 |
 | POST | `/ai/index/rebuild` | 管理员重建 FAISS 索引 |
 
-SSE 事件：`token`（正文片段）、`sources`（站内笔记）、`web_sources`（联网网页，带 `type=web`/`url`）、
-`resources`（站内资源，带 `resource_id`）、`notice`（降级提示）、`error`、`done`。
+SSE 事件：`token`（正文片段）、`reasoning`（思考过程）、`sources`（站内笔记）、`web_sources`（联网网页，带 `type=web`/`url`）、
+`resources`（站内资源，带 `resource_id`）、`stats`（轮次/上下文/token）、`notice`（降级或拦截提示）、
+`interrupt`（挂起的中断，带 `kind=ask_user|tool_approval`）、`error`、`done`（带 `pending`，true 表示等用户操作）。
 
 `web_sources` 与 `sources` 必须分渠道展示，不能只靠颜色区分；`notice` 必须原样呈现，
 不允许把它当成真实检索结果。
@@ -77,8 +82,11 @@ SSE 事件：`token`（正文片段）、`sources`（站内笔记）、`web_sour
 pytest -q
 ```
 
-不依赖任何 key、不发外网。覆盖：无 key 不编造、mock 占位标注、防幻觉 prompt、
-网页内容截断、health 不泄露密钥、config 无硬编码密钥。
+不依赖任何 key、不发外网。当前 **68 条**，覆盖：无 key 不编造、mock 占位标注、防幻觉 prompt、
+网页内容截断、health 不泄露密钥、config 无硬编码密钥、六类摘要「先归纳后删除」的代码形态、
+记忆解析的五种脏输入、BYOK 缓存与降级、历史回填的截断与容错、中间件栈顺序、
+护栏规则、PII 脱敏与还原、ask_user 中断注入、重试判定与整轮兜底、
+sqlite checkpointer 换实例后状态仍在。
 
 ## 与主后端的对接要点
 
@@ -91,6 +99,15 @@ pytest -q
 ## 边界（别吹过头）
 
 - 索引重建是全量，不是增量
-- 限流为单进程内存版，多副本需 Redis
-- 上下文保护是「最近 8 条」截断，不是 master 的归纳式压缩（版本线不兼容）
+- 限流为单进程内存版，多副本需 Redis（配了 `REDIS_URL` 才跨进程共享）
+- checkpointer 是 `InMemorySaver`：重启后**文本历史**靠 DB 回填，但摘要与未决中断会丢；
+  跨重启 / 多副本需换 `SqliteSaver` / `PostgresSaver`
+- 中间件栈已实现：输入合法性（`before_agent`）、PII 脱敏 / 密钥拦截（`before_model`）、
+  `ask_user` 中断（`after_model` + `POST /ai/chat/resume`）、断网重试与整轮兜底、
+  官方的 HITL / fallback / 调用上限 / ToolRetry / ContextEditing，方案见 `docs/10`
+- **中断可以跨重启恢复**：部署用 `AsyncSqliteSaver`（`CHECKPOINT_BACKEND=sqlite`，数据在
+  `data/agent_checkpoints.sqlite`，已挂 compose 卷）；`memory` 后端只用于开发/测试，
+  重启后未决中断会丢（resume 返回 409）
+- 部署时 `.env` 需要 `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1`：模型已缓存，
+  否则每次启动都会卡在 HuggingFace 联网重试
 - 向量存储用 `allow_dangerous_deserialization=True` 加载本地 FAISS，仅可信的本地文件可用

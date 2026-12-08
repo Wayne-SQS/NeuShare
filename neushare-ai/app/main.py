@@ -15,10 +15,11 @@ from app.db.session import SessionLocal
 from app.middleware.ratelimit import is_allowed
 from app.ingestion import builder
 from app.agent import stream as agent_stream
-from app.agent.graph import drop_thread, thread_id_for
+from app.agent.graph import drop_thread, get_agent, thread_id_for
 from app.memory import extract as memory_extract
 from app.memory import store as memory_store
-from app.schemas import ChatRequest, ConversationCreate, MemoryCreate, MemoryUpdate
+from app.schemas import ChatRequest, ConversationCreate, MemoryCreate, MemoryUpdate, ResumeRequest
+from app.services.byok import resolve_user_keys
 from app.utils import fmt_dt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -28,6 +29,11 @@ log = logging.getLogger("main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info("starting neushare-ai on port %s", settings.ai_service_port)
+    # checkpointer 必须先于任何请求初始化：AsyncSqliteSaver 的连接要建在事件循环内，
+    # 否则无法在重启后恢复未决的 interrupt。
+    from app.agent.checkpointer import close_checkpointer, init_checkpointer
+
+    await init_checkpointer()
     try:
         result = builder.ensure_index()
         if result:
@@ -39,6 +45,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # noqa: BLE001
         log.exception("startup index warmup failed: %s", e)
     yield
+    await close_checkpointer()
     log.info("neushare-ai shutting down")
 
 
@@ -66,6 +73,22 @@ def _own_conversation(db, cid: int, user_id: int) -> AiConversation:
     if not conv or conv.user_id != user_id:
         raise HTTPException(status_code=404, detail="会话不存在")
     return conv
+
+
+def _recent_rows(db, cid: int, limit: int = 16) -> list[tuple[str, str]]:
+    """该会话最近若干条 (role, content)，按旧→新返回。
+
+    用途：checkpoint 线程为空（服务重启 / 换 worker）时回填图状态，
+    让模型记得这段对话，而不是只看得到本轮问题。
+    """
+    rows = (
+        db.query(AiMessage.role, AiMessage.content)
+        .filter(AiMessage.conversation_id == cid)
+        .order_by(AiMessage.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return [(r[0], r[1]) for r in reversed(rows)]
 
 
 @app.get("/ai/health")
@@ -165,6 +188,63 @@ def delete_conversation(cid: int, authorization: Optional[str] = Header(None)):
         db.close()
 
 
+def _sse_line(event_type: str, payload, cid: int) -> str:
+    """SSE 事件格式化（chat_stream 与 chat_resume 共用同一份契约）。"""
+    if event_type == "token":
+        return f"event: token\ndata: {json.dumps({'delta': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "reasoning":
+        return f"event: reasoning\ndata: {json.dumps({'delta': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "stats":
+        return f"event: stats\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+    if event_type == "sources":
+        return f"event: sources\ndata: {json.dumps({'sources': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "resources":
+        return f"event: resources\ndata: {json.dumps({'resources': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "web_sources":
+        return f"event: web_sources\ndata: {json.dumps({'sources': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "notice":
+        return f"event: notice\ndata: {json.dumps({'message': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "interrupt":
+        return f"event: interrupt\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+    if event_type == "error":
+        return f"event: error\ndata: {json.dumps({'message': payload}, ensure_ascii=False)}\n\n"
+    if event_type == "done":
+        pending = bool(payload.get("interrupted")) if isinstance(payload, dict) else False
+        return (
+            "event: done\ndata: "
+            f"{json.dumps({'conversation_id': cid, 'pending': pending}, ensure_ascii=False)}\n\n"
+        )
+    return ""
+
+
+def _save_assistant_message(cid: int, full: str, sources, resources) -> None:
+    """落库本轮助手回复；中断未完成的一轮不落库（等 resume 的那一轮再存）。"""
+    db = SessionLocal()
+    try:
+        db.add(
+            AiMessage(
+                conversation_id=cid,
+                role="assistant",
+                content=full,
+                sources=json.dumps(sources, ensure_ascii=False) if sources else None,
+                resources=json.dumps(resources, ensure_ascii=False) if resources else None,
+            )
+        )
+        db.commit()
+    except Exception as e:  # noqa: BLE001
+        log.exception("save assistant message failed: %s", e)
+    finally:
+        db.close()
+
+
+def _sse_headers() -> dict:
+    return {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+    }
+
+
 # ---------------- chat ----------------
 
 def _get_or_create_conversation(db, user_id: int, conversation_id: Optional[int], question: str) -> AiConversation:
@@ -203,10 +283,14 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
         thread_id = thread_id_for(user["userId"], cid)
         # 跨会话长期记忆：每轮召回该用户的稳定偏好，注入 system prompt
         memory_text = memory_store.recall_text(user["userId"])
+        # 回填用历史：必须在写入本轮消息之前取，否则会把自己也算进历史
+        seed_rows = _recent_rows(db, cid)
         db.add(AiMessage(conversation_id=cid, role="user", content=body.question))
         db.commit()
     finally:
         db.close()
+
+    keys = await resolve_user_keys(user["userId"], authorization)
 
     full, sources, resources, web_sources, notice, stats = "", [], [], [], "", {}
     async for etype, payload in agent_stream.stream_answer(
@@ -219,6 +303,9 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
         thread_id=thread_id,
         command=body.command,
         memory_text=memory_text,
+        api_key=keys.deepseek,
+        tavily_key=keys.tavily,
+        seed_rows=seed_rows,
     ):
         if etype == "token":
             full += payload
@@ -277,13 +364,18 @@ async def chat_stream(body: ChatRequest, authorization: Optional[str] = Header(N
         thread_id = thread_id_for(user["userId"], cid)
         # 跨会话长期记忆：每轮召回该用户的稳定偏好，注入 system prompt
         memory_text = memory_store.recall_text(user["userId"])
+        # 回填用历史：必须在写入本轮消息之前取
+        seed_rows = _recent_rows(db, cid)
         db.add(AiMessage(conversation_id=cid, role="user", content=body.question))
         db.commit()
     finally:
         db.close()
 
+    keys = await resolve_user_keys(user["userId"], authorization)
+
     async def event_gen():
         full, sources, resources = "", [], []
+        pending = False
         try:
             async for etype, payload in agent_stream.stream_answer(
                 body.question,
@@ -295,53 +387,101 @@ async def chat_stream(body: ChatRequest, authorization: Optional[str] = Header(N
                 thread_id=thread_id,
                 command=body.command,
                 memory_text=memory_text,
+                api_key=keys.deepseek,
+                tavily_key=keys.tavily,
+                seed_rows=seed_rows,
             ):
                 if etype == "token":
                     full += payload
-                    yield f"event: token\ndata: {json.dumps({'delta': payload}, ensure_ascii=False)}\n\n"
-                elif etype == "reasoning":
-                    yield f"event: reasoning\ndata: {json.dumps({'delta': payload}, ensure_ascii=False)}\n\n"
-                elif etype == "stats":
-                    yield f"event: stats\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
                 elif etype == "sources":
                     sources = payload
-                    yield f"event: sources\ndata: {json.dumps({'sources': payload}, ensure_ascii=False)}\n\n"
                 elif etype == "resources":
                     resources = payload
-                    yield f"event: resources\ndata: {json.dumps({'resources': payload}, ensure_ascii=False)}\n\n"
-                elif etype == "web_sources":
-                    yield f"event: web_sources\ndata: {json.dumps({'sources': payload}, ensure_ascii=False)}\n\n"
-                elif etype == "notice":
-                    yield f"event: notice\ndata: {json.dumps({'message': payload}, ensure_ascii=False)}\n\n"
-                elif etype == "error":
-                    yield f"event: error\ndata: {json.dumps({'message': payload}, ensure_ascii=False)}\n\n"
                 elif etype == "done":
-                    yield f"event: done\ndata: {json.dumps({'conversation_id': cid}, ensure_ascii=False)}\n\n"
+                    pending = bool(payload.get("interrupted")) if isinstance(payload, dict) else False
+                line = _sse_line(etype, payload, cid)
+                if line:
+                    yield line
         finally:
-            db2 = SessionLocal()
-            try:
-                db2.add(
-                    AiMessage(
-                        conversation_id=cid,
-                        role="assistant",
-                        content=full,
-                        sources=json.dumps(sources, ensure_ascii=False) if sources else None,
-                        resources=json.dumps(resources, ensure_ascii=False) if resources else None,
-                    )
-                )
-                db2.commit()
-            except Exception as e:  # noqa: BLE001
-                log.exception("save assistant message failed: %s", e)
-            finally:
-                db2.close()
-            # 整轮结束：后台提取长期记忆（answer 为空时 schedule_extract 内部会跳过）
-            memory_extract.schedule_extract(user["userId"], cid, body.question, full)
+            if not pending:
+                _save_assistant_message(cid, full, sources, resources)
+                # 整轮结束：后台提取长期记忆（answer 为空时内部会跳过）
+                memory_extract.schedule_extract(user["userId"], cid, body.question, full)
 
-    return StreamingResponse(
-        event_gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
-    )
+    return StreamingResponse(event_gen(), media_type="text/event-stream", headers=_sse_headers())
+
+
+@app.post("/ai/chat/resume")
+async def chat_resume(body: ResumeRequest, authorization: Optional[str] = Header(None)):
+    """恢复一次挂起的中断（ask_user 提问 / 工具审批）。
+
+    线程 id 只由「JWT 里的 userId + conversation_id」推导，不接受客户端传，
+    否则就是一个越权读别人会话的入口。
+    """
+    user = _require_user(authorization)
+    if not is_allowed(user["userId"]):
+        return JSONResponse({"code": 429, "message": "提问过于频繁，请稍后再试", "data": None}, 429)
+
+    db = SessionLocal()
+    try:
+        conv = _own_conversation(db, body.conversation_id, user["userId"])
+        cid = conv.id
+        turn = (
+            db.query(AiMessage)
+            .filter(AiMessage.conversation_id == cid, AiMessage.role == "user")
+            .count()
+        ) or 1
+    finally:
+        db.close()
+
+    keys = await resolve_user_keys(user["userId"], authorization)
+    thread_id = thread_id_for(user["userId"], cid)
+    config = {"configurable": {"thread_id": thread_id}}
+
+    # 探针 agent 只用来读挂起态：恢复时必须沿用本轮的 thinking / effort，
+    # 否则等于在恢复途中换了模型配置。
+    probe = get_agent(False, None, keys.deepseek, keys.tavily)
+    if not await agent_stream.has_pending_interrupt(probe, config):
+        return JSONResponse(
+            {"code": 409, "message": "没有待处理的确认或提问", "data": None}, 409
+        )
+    try:
+        snack = await probe.aget_state(config)
+        values = (snack.values or {})
+    except Exception:  # noqa: BLE001
+        values = {}
+    thinking = bool(values.get("thinking", False))
+    effort = values.get("reasoning_effort") or None
+
+    async def event_gen():
+        full, sources, resources = "", [], []
+        pending = False
+        try:
+            async for etype, payload in agent_stream.stream_resume(
+                thread_id,
+                body.response,
+                thinking=thinking,
+                reasoning_effort=effort,
+                api_key=keys.deepseek,
+                tavily_key=keys.tavily,
+                turn=turn,
+            ):
+                if etype == "token":
+                    full += payload
+                elif etype == "sources":
+                    sources = payload
+                elif etype == "resources":
+                    resources = payload
+                elif etype == "done":
+                    pending = bool(payload.get("interrupted")) if isinstance(payload, dict) else False
+                line = _sse_line(etype, payload, cid)
+                if line:
+                    yield line
+        finally:
+            if not pending:
+                _save_assistant_message(cid, full, sources, resources)
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream", headers=_sse_headers())
 
 
 # ---------------- memory（跨会话长期记忆）----------------

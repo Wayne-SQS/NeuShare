@@ -56,9 +56,12 @@ SYSTEM_PROMPT = """你是 NeuShare（东北大学校园学习资料分享平台�
 """ + WEB_RULES
 
 
-def web_search(query: str, max_results: int = 5) -> dict:
-    """Tavily 联网检索，三级降级；返回统一结构，前端与模型只认这一份契约。"""
-    api_key = os.getenv("TAVILY_API_KEY", "").strip()
+def web_search(query: str, max_results: int = 5, api_key: str | None = None) -> dict:
+    """Tavily 联网检索，三级降级；返回统一结构，前端与模型只认这一份契约。
+
+    api_key 传了就用用户自己的（BYOK），否则回落到平台 ``TAVILY_API_KEY``。
+    """
+    api_key = (api_key or os.getenv("TAVILY_API_KEY", "")).strip()
     mock = os.getenv("MOCK_MODE", "false").lower() == "true"
     limit = max(1, min(int(max_results or 5), 10))
 

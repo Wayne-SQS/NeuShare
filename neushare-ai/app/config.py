@@ -67,6 +67,9 @@ class Settings:
     vectorstore_dir = str((BASE_DIR / _get("VECTORSTORE_DIR", "./vectorstore")).resolve())
     uploads_dir = str((BASE_DIR / _get("UPLOADS_DIR", "../uploads")).resolve())
     rate_limit_per_minute = int(_get("RATE_LIMIT_PER_MINUTE", "10"))
+    # 可选：与主后端共用同一个 Redis，使 AI 限流在多 worker 下也生效。
+    # 留空则退化为「每个进程各自计数」。
+    redis_url = _get("REDIS_URL", "")
     # 前端 dev 端口是 3000（vite.config.js），允许用 env 覆盖部署域名
     cors_origins = _get(
         "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
@@ -79,6 +82,39 @@ class Settings:
     memory_extract_enabled = _get("MEMORY_EXTRACT_ENABLED", "true").lower() == "true"
     # 每轮注入 system prompt 的记忆条数上限
     memory_recall_limit = int(_get("MEMORY_RECALL_LIMIT", "8"))
+
+    # ---- BYOK（用户自带 Key）----
+    # 关掉后一律用平台 Key，不再每轮向主后端取用户 Key
+    byok_enabled = _get("BYOK_ENABLED", "true").lower() == "true"
+    # 用户 Key 缓存秒数：太短会每轮打主后端，太长改了 Key 不生效
+    byok_ttl_seconds = int(_get("BYOK_TTL_SECONDS", "60"))
+
+    # ---- 中间件栈（见 docs/10-智能体中间件设计.md）----
+    # 输入合法性判断（before_agent）
+    guard_enabled = _get("GUARD_ENABLED", "true").lower() == "true"
+    # 语义层分类器默认关：多一次 LLM 调用，规则层已覆盖绝大多数场景
+    guard_block_llm = _get("GUARD_BLOCK_LLM", "false").lower() == "true"
+    # 敏感信息：SECRET（Key/密码）拦截；PII（证件/手机/银行卡/邮箱）脱敏
+    secret_block_enabled = _get("SECRET_BLOCK_ENABLED", "true").lower() == "true"
+    pii_redact_enabled = _get("PII_REDACT_ENABLED", "true").lower() == "true"
+    pii_restore_enabled = _get("PII_RESTORE_ENABLED", "true").lower() == "true"
+    # 询问用户（after_model + interrupt）
+    ask_user_enabled = _get("ASK_USER_ENABLED", "true").lower() == "true"
+    # 单线程最多连续中断次数，防模型反复问
+    interrupt_max_per_thread = int(_get("INTERRUPT_MAX_PER_THREAD", "3"))
+    # 断网重连
+    model_max_retries = int(_get("MODEL_MAX_RETRIES", "2"))
+    model_fallback_model = _get("MODEL_FALLBACK_MODEL", "deepseek-chat")
+    tool_max_retries = int(_get("TOOL_MAX_RETRIES", "2"))
+    model_run_limit = int(_get("MODEL_RUN_LIMIT", "8"))
+    # 旧工具输出清理（在自研摘要之前先做这层）
+    ctx_edit_trigger_tokens = int(_get("CTX_EDIT_TRIGGER_TOKENS", "6000"))
+    ctx_edit_keep_tool_uses = int(_get("CTX_EDIT_KEEP_TOOL_USES", "2"))
+
+    # ---- Checkpointer（会话/中断的持久化）----
+    # memory = 只在进程内（开发/测试）；sqlite = 落盘，重启后仍能 resume 未决中断
+    checkpoint_backend = _get("CHECKPOINT_BACKEND", "memory")
+    checkpoint_sqlite_path = _get("CHECKPOINT_SQLITE_PATH", "./data/agent_checkpoints.sqlite")
 
     @property
     def cors_origin_list(self) -> list[str]:
