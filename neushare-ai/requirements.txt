@@ -26,6 +26,9 @@ langchain-openai>=1.6,<2
 langgraph>=1.2,<2
 langchain-community>=0.4
 langchain-text-splitters>=1.0
+# MCP 客户端：把外部 MCP 服务（stdio / streamable_http）转成 LangChain 工具
+# 0.3.x 已适配 langchain-core 1.x；装它会带上 mcp>=1.24（含 FastMCP 服务端）
+langchain-mcp-adapters>=0.3,<1
 
 # ---- Checkpointer（sqlite：重启后仍能 resume 未决中断）----
 langgraph-checkpoint-sqlite>=3,<4
@@ -34,3 +37,15 @@ langgraph-checkpoint-sqlite>=3,<4
 # 注意：faiss-cpu 官方 wheel 对 Python 版本敏感，装不上时 pip 会回退源码编译
 faiss-cpu>=1.13
 sentence-transformers>=5.0
+
+# ---- 课件解析（真实数据接入：真实资料基本都是 PDF / PPT / Word）----
+# 缺这些包时索引里只剩 .md/.txt 演示文件，站内真实资料等于没进 RAG
+pypdf>=7,<8
+python-docx>=1.2
+python-pptx>=1.0
+# 扫描件 OCR：pymupdf 负责把 PDF 页渲染成图，rapidocr 跑中文识别（模型随包分发，离线可用）
+pymupdf>=1.26
+rapidocr>=3,<4
+
+# 培养方案导入：教务系统「方案内表现课程信息」是 xlsx，解析见 app/ingestion/plan_xlsx.py
+openpyxl>=3.1,<4

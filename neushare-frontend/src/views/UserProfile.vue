@@ -232,17 +232,42 @@ onMounted(() => {
 }
 
 .state-panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .profile-header {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  position: relative;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: var(--radius-xl);
   padding: var(--space-7);
   margin-bottom: var(--space-7);
+  overflow: hidden;
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+}
+
+.profile-header::before {
+  content: '';
+  position: absolute;
+  top: -80px;
+  right: -60px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: var(--gradient-brand-soft);
+  pointer-events: none;
+}
+
+.profile-header > * {
+  position: relative;
+  z-index: 1;
 }
 
 .profile-top {
@@ -256,11 +281,11 @@ onMounted(() => {
 }
 
 .profile-avatar {
-  border: 1px solid var(--border-default);
+  border: 1px solid rgba(74, 107, 255, 0.18);
   font-size: var(--text-3xl);
   font-weight: var(--font-semibold);
   color: var(--accent);
-  background: var(--bg-deep);
+  background: var(--gradient-brand-soft);
 }
 
 .info-section {

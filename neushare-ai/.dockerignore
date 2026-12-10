@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 vectorstore/
+parse_cache/
 *.log
 .env
 .env.*

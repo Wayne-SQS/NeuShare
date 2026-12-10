@@ -187,7 +187,7 @@ onMounted(reload)
 .tag-chip {
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border-default);
-  background: var(--bg-surface);
+  background: rgba(255, 255, 255, 0.78);
   color: var(--text-secondary);
   border-radius: var(--radius-full);
   font-size: var(--text-sm);
@@ -197,14 +197,16 @@ onMounted(reload)
 }
 
 .tag-chip:hover {
-  border-color: var(--accent);
+  border-color: rgba(74, 107, 255, 0.45);
   color: var(--accent);
+  background: #fff;
 }
 
 .tag-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--gradient-brand);
+  border-color: transparent;
   color: #fff;
+  box-shadow: 0 6px 16px rgba(74, 107, 255, 0.26);
 }
 
 .sort-bar {
@@ -216,19 +218,22 @@ onMounted(reload)
 }
 
 .post-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-lg);
   padding: var(--space-5);
   margin-bottom: var(--space-3);
   cursor: pointer;
-  transition: var(--transition-fast);
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+  box-shadow: 0 4px 16px rgba(41, 58, 130, 0.05);
 }
 
 .post-card:hover {
-  border-color: var(--accent);
-  box-shadow: var(--shadow);
-  transform: translateY(-1px);
+  border-color: rgba(74, 107, 255, 0.32);
+  box-shadow: 0 14px 36px rgba(41, 58, 130, 0.12);
+  transform: translateY(-2px);
 }
 
 .post-card__title {

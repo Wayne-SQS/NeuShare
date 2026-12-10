@@ -1,5 +1,5 @@
 <template>
-  <header class="header">
+  <header :class="['header', { 'header--scrolled': scrolled }]">
     <div class="header-container">
       <div class="logo" @click="router.push('/')">
         <div class="logo-mark">
@@ -91,7 +91,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/modules/user'
 import { ElMessageBox } from 'element-plus'
@@ -102,6 +102,21 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const menuVisible = ref(false)
+
+// 顶栏滚过首屏后加深毛玻璃和描边，避免和内容糊在一起
+const scrolled = ref(false)
+const onScroll = () => {
+  scrolled.value = window.scrollY > 8
+}
+
+onMounted(() => {
+  onScroll()
+  window.addEventListener('scroll', onScroll, { passive: true })
+})
+
+onUnmounted(() => {
+  window.removeEventListener('scroll', onScroll)
+})
 
 watch(() => route.fullPath, () => {
   menuVisible.value = false
@@ -136,10 +151,17 @@ const handleCommand = (command) => {
   top: 0;
   z-index: var(--z-sticky);
   height: var(--header-height);
-  background: var(--bg-overlay);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--border-default);
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+  transition: background var(--transition), box-shadow var(--transition), border-color var(--transition);
+}
+
+.header--scrolled {
+  background: rgba(255, 255, 255, 0.82);
+  border-bottom-color: var(--border-default);
+  box-shadow: 0 8px 30px rgba(41, 58, 130, 0.07);
 }
 
 .header-container {
@@ -163,28 +185,30 @@ const handleCommand = (command) => {
 }
 
 .logo-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--gradient-brand);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--text-inverse);
   flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(74, 107, 255, 0.32);
 }
 
 .logo-text {
   font-size: var(--text-lg);
   font-weight: var(--font-bold);
   color: var(--text-primary);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 
 .nav-menu {
   display: flex;
   gap: var(--space-1);
   flex: 1;
+  justify-content: center;
 }
 
 .nav-item {
@@ -193,19 +217,21 @@ const handleCommand = (command) => {
   font-size: var(--text-sm);
   font-weight: var(--font-medium);
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   transition: var(--transition-fast);
   white-space: nowrap;
 }
 
 .nav-item:hover {
   color: var(--text-primary);
-  background: var(--bg-hover);
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .nav-item.router-link-active {
   color: var(--accent);
-  background: var(--info-bg);
+  background: rgba(74, 107, 255, 0.1);
+  font-weight: var(--font-semibold);
+  box-shadow: inset 0 0 0 1px rgba(74, 107, 255, 0.14);
 }
 
 .header-right {
@@ -241,10 +267,11 @@ const handleCommand = (command) => {
 }
 
 .user-avatar {
-  background: var(--bg-deep);
+  background: var(--gradient-brand-soft);
   color: var(--accent);
   font-weight: var(--font-semibold);
   font-size: var(--text-sm);
+  box-shadow: inset 0 0 0 1px rgba(74, 107, 255, 0.16);
 }
 
 .username {
@@ -296,7 +323,7 @@ const handleCommand = (command) => {
 }
 
 .drawer-item {
-  padding: var(--space-3) var(--space-2);
+  padding: var(--space-3);
   color: var(--text-secondary);
   font-size: var(--text-base);
   font-weight: var(--font-medium);
@@ -305,12 +332,13 @@ const handleCommand = (command) => {
 
 .drawer-item:hover {
   color: var(--text-primary);
-  background: var(--bg-hover);
+  background: rgba(255, 255, 255, 0.85);
 }
 
 .drawer-item.router-link-active {
   color: var(--accent);
-  background: var(--info-bg);
+  background: rgba(74, 107, 255, 0.1);
+  font-weight: var(--font-semibold);
 }
 
 .drawer-actions {

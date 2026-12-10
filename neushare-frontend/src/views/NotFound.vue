@@ -22,22 +22,33 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-10) var(--space-4);
-  background: var(--bg-base);
+  background: transparent;
 }
 
 .not-found-content {
   text-align: center;
-  max-width: 420px;
+  max-width: 460px;
+  padding: var(--space-10) var(--space-8);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 24px 64px rgba(41, 58, 130, 0.1), var(--glass-highlight);
 }
 
 .error-code {
   display: block;
   font-size: var(--text-mega);
   font-weight: var(--font-bold);
-  color: var(--border-subtle);
+  background: var(--gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
   line-height: 1;
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
   letter-spacing: -0.04em;
+  opacity: 0.9;
 }
 
 .error-title {

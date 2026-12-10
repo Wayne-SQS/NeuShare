@@ -127,6 +127,19 @@
             <el-progress :percentage="uploadProgress" :stroke-width="12" :text-inside="true" />
           </el-form-item>
 
+          <el-form-item label="AI 解析授权">
+            <div class="ai-parse-box">
+              <el-checkbox v-model="uploadForm.allowAiParse">
+                允许 AI 解析这份资料
+              </el-checkbox>
+              <div class="ai-parse-tip">
+                勾选后，资料正文会被解析并加入 AI 知识库，AI 助手才能基于它回答、出题、做计划。
+                <strong>PDF 会上传至 MinerU 云端解析（第三方服务）</strong>，请确认你有权授权、且不介意上传。
+                不勾选时，这份资料的正文完全不进知识库，AI 对它的行为和以前一样：只做站内关键词搜索。
+              </div>
+            </div>
+          </el-form-item>
+
           <div class="form-actions">
             <el-button type="primary" :loading="submitting" @click="handleSubmit">
               {{ isEdit ? '保存修改' : '提交上传' }}
@@ -180,6 +193,8 @@ const uploadForm = reactive({
   type: 'document',
   categoryId: '',
   description: '',
+  // 发布者授权 AI 解析这份资料的正文（= 是否进知识库）。默认不授权。
+  allowAiParse: false,
   file: null
 })
 
@@ -233,6 +248,8 @@ const fetchResource = async () => {
     uploadForm.schoolYear = data.schoolYear || ''
     uploadForm.term = data.term || ''
     uploadForm.type = data.type || 'document'
+    // 后端 VO 里是 0/1；老响应没有这个字段时按未授权处理（安全默认）
+    uploadForm.allowAiParse = Number(data.allowAiParse) === 1
   } catch (error) {
     console.error('Failed to fetch resource:', error)
   }
@@ -268,7 +285,13 @@ const handleSubmit = async () => {
         id: route.params.id,
         title: uploadForm.title,
         categoryId: uploadForm.categoryId,
-        description: uploadForm.description
+        description: uploadForm.description,
+        courseName: uploadForm.courseName,
+        teacher: uploadForm.teacher,
+        schoolYear: uploadForm.schoolYear,
+        term: uploadForm.term,
+        type: uploadForm.type,
+        allowAiParse: uploadForm.allowAiParse ? 1 : 0
       })
       ElMessage.success('修改成功')
     } else {
@@ -276,6 +299,12 @@ const handleSubmit = async () => {
       formData.append('title', uploadForm.title)
       formData.append('categoryId', uploadForm.categoryId)
       formData.append('description', uploadForm.description)
+      formData.append('type', uploadForm.type)
+      formData.append('courseName', uploadForm.courseName || '')
+      formData.append('teacher', uploadForm.teacher || '')
+      formData.append('schoolYear', uploadForm.schoolYear || '')
+      formData.append('term', uploadForm.term || '')
+      formData.append('allowAiParse', uploadForm.allowAiParse ? '1' : '0')
       if (uploadForm.file) {
         formData.append('file', uploadForm.file)
       }
@@ -298,6 +327,7 @@ const handleReset = () => {
   formRef.value.resetFields()
   fileList.value = []
   uploadForm.file = null
+  uploadForm.allowAiParse = false
 }
 
 onMounted(() => {
@@ -315,10 +345,13 @@ onMounted(() => {
 }
 
 .upload-card {
-  background: var(--bg-surface);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
   padding: var(--space-7);
-  border-radius: var(--radius);
-  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .upload-form {
@@ -332,18 +365,21 @@ onMounted(() => {
 :deep(.el-upload-dragger) {
   width: 100%;
   padding: var(--space-8) var(--space-4);
-  background: var(--bg-deep);
+  background: rgba(244, 247, 255, 0.7);
   border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
 :deep(.el-upload-dragger:hover) {
   border-color: var(--accent);
+  background: rgba(238, 242, 255, 0.9);
 }
 
 .upload-icon {
   font-size: calc(var(--text-3xl) + var(--space-1));
-  color: var(--text-muted);
+  color: var(--accent);
+  opacity: 0.7;
   margin-bottom: var(--space-3);
 }
 
@@ -395,6 +431,27 @@ onMounted(() => {
   margin: -6px 0 var(--space-5);
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+/* AI 解析授权：带说明的勾选块。文案要能被读懂，不只是一个裸 checkbox。 */
+.ai-parse-box {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: rgba(244, 247, 255, 0.7);
+  border: 1px solid var(--border-subtle);
+}
+
+.ai-parse-tip {
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
+.ai-parse-tip strong {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 </style>

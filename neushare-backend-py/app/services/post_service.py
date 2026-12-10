@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from app.cache.decorator import cached
 from app.core.exceptions import BusinessException
 from app.services import notification_service
-from app.utils.common import fmt_dt
+from app.utils.common import fmt_dt, to_json_list
 from app.utils.paging import page_window
 from app.utils.tx import retry_on_deadlock
 
@@ -118,7 +118,7 @@ async def create(db, user_id, dto):
         "VALUES (:uid, :title, :content, :tags, :imgs, :files, 0, 0, 0, 0, 0, 1, NOW(), NOW())"
     ), {
         "uid": user_id, "title": dto.get("title"), "content": dto.get("content"),
-        "tags": _norm_json(dto.get("tags")), "imgs": _norm_json(dto.get("imageUrls")),
+        "tags": to_json_list(dto.get("tags")), "imgs": to_json_list(dto.get("imageUrls")),
         "files": _norm_json(dto.get("files")),
     })
     await db.commit()
@@ -136,7 +136,7 @@ async def update(db, user_id, role, dto):
         "files = :files, update_time = NOW() WHERE id = :id"
     ), {
         "id": pid, "title": dto.get("title"), "content": dto.get("content"),
-        "tags": _norm_json(dto.get("tags")), "imgs": _norm_json(dto.get("imageUrls")),
+        "tags": to_json_list(dto.get("tags")), "imgs": to_json_list(dto.get("imageUrls")),
         "files": _norm_json(dto.get("files")),
     })
     await db.commit()

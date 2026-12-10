@@ -19,6 +19,7 @@ from app.agent.middleware.privacy import (
     restore_text,
 )
 from app.agent.middleware.ask_user import AskUserMiddleware, ask_user as ask_user_tool
+from app.agent.middleware.router import RouterMiddleware
 from app.agent.middleware.resilience import (
     AnswerFallbackMiddleware,
     SafeModelRetryMiddleware,
@@ -37,6 +38,7 @@ __all__ = [
     "restore_text",
     "AskUserMiddleware",
     "ask_user_tool",
+    "RouterMiddleware",
     "AnswerFallbackMiddleware",
     "SafeModelRetryMiddleware",
     "mark_tokens_emitted",

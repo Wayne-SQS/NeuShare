@@ -6,7 +6,8 @@ import {
   createConversation,
   getMessages,
   deleteConversation,
-  chatStream
+  chatStream,
+  sendStudyFeedback
 } from '@/api/ai'
 
 /**
@@ -93,6 +94,8 @@ export const useAiStore = defineStore('ai', () => {
       parts.push(`本次 ${s.input_tokens}→${s.output_tokens} tok`)
     }
     if (s.reasoning_effort && s.thinking) parts.push(`思考 ${s.reasoning_effort}`)
+    // 本轮路由分支（后端 stats.route_label）：让用户知道这轮走的是哪条路径
+    if (s.route_label) parts.push(`分支 ${s.route_label}`)
     return parts.join(' · ')
   })
 
@@ -166,11 +169,15 @@ export const useAiStore = defineStore('ai', () => {
         content: m.content || '',
         sources: parseJson(m.sources),
         resources: parseJson(m.resources),
-        // 历史消息不落 web_sources / stats（表里没存），给默认值保持渲染一致
+        // 历史消息不落 web_sources / stats / 学习卡片（表里没存），给默认值保持渲染一致
         webSources: [],
         reasoning: '',
         notice: '',
-        stats: null
+        stats: null,
+        quiz: null,
+        studyPlan: null,
+        outline: null,
+        suggestions: []
       }))
     } catch (e) {
       error.value = friendlyError(e, '加载消息失败')
@@ -245,7 +252,12 @@ export const useAiStore = defineStore('ai', () => {
       webSources: [],
       reasoning: '',
       notice: '',
-      stats: null
+      stats: null,
+      // 学习卡片：由后端 quiz / study_plan / outline / suggestions 事件填充
+      quiz: null,
+      studyPlan: null,
+      outline: null,
+      suggestions: []
     }
     // /压缩 不产生对话气泡：它只触发一次归纳压缩，由 stats 反馈结果
     const isCompact = options.command === 'compact'
@@ -293,6 +305,22 @@ export const useAiStore = defineStore('ai', () => {
           aiMsg.resources = res || []
           scrollSignal.value++
         },
+        onQuiz: (quiz) => {
+          aiMsg.quiz = quiz || null
+          scrollSignal.value++
+        },
+        onStudyPlan: (plan) => {
+          aiMsg.studyPlan = plan || null
+          scrollSignal.value++
+        },
+        onOutline: (outline) => {
+          aiMsg.outline = outline || null
+          scrollSignal.value++
+        },
+        onSuggestions: (items) => {
+          aiMsg.suggestions = items || []
+          scrollSignal.value++
+        },
         onError: (msg) => {
           aiMsg.error = friendlyChatError(msg) || 'AI 服务出错了，请稍后重试'
         }
@@ -314,6 +342,19 @@ export const useAiStore = defineStore('ai', () => {
     } finally {
       streaming.value = false
       scrollSignal.value++
+    }
+  }
+
+  /**
+   * 自测卡片「会了 / 没会」：写进当前用户的长期记忆。
+   * 失败只返回 false，由组件内联提示，不弹全屏 toast、不打断对话。
+   */
+  async function submitStudyFeedback(payload) {
+    try {
+      const res = await sendStudyFeedback(payload)
+      return !!(res && res.saved)
+    } catch (e) {
+      return false
     }
   }
 
@@ -355,6 +396,7 @@ export const useAiStore = defineStore('ai', () => {
     selectConversation,
     newChat,
     removeConversation,
-    send
+    send,
+    submitStudyFeedback
   }
 })

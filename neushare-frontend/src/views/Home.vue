@@ -1,7 +1,7 @@
 <template>
   <div class="home-page">
     <section class="hero">
-      <el-carousel class="hero-carousel" :interval="5000" arrow="hover" trigger="click">
+      <el-carousel class="hero-carousel" :interval="6000" arrow="hover" trigger="click">
         <el-carousel-item v-for="(item, index) in banners" :key="index">
           <div
             class="hero-slide"
@@ -11,11 +11,16 @@
         </el-carousel-item>
       </el-carousel>
 
+      <div class="hero-scrim"></div>
+
       <div class="hero-overlay">
         <div class="container">
-          <div class="hero-card">
-            <span class="hero-badge">东北大学专属</span>
-            <h1 class="hero-title">发现优质学习资料</h1>
+          <div class="hero-content">
+            <span class="hero-badge">NEU · 校园学习资料库</span>
+            <h1 class="hero-title">
+              发现优质
+              <span class="hero-title__accent">学习资料</span>
+            </h1>
             <p class="hero-subtitle">与同学一起整理课程笔记、真题与资料，让复习更高效。</p>
             <div class="hero-actions">
               <el-button type="primary" size="large" @click="router.push('/resource')">
@@ -225,9 +230,16 @@ const banners = ref([...bannerFallback])
 const normalizeImage = (url) => {
   if (!url) return ''
   try {
-    if (/^https?:\/\//i.test(url)) return new URL(url).pathname
-  } catch (e) {}
-  return url
+    const parsed = new URL(url, window.location.origin)
+    // 只有本机后端返回的绝对地址需要转成相对路径走代理；
+    // 外链图床保留完整 URL，否则 https://cdn.xxx.com/a.jpg 会被截成 /a.jpg 直接 404
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+      return parsed.pathname
+    }
+    return /^https?:\/\//i.test(url) ? url : parsed.pathname
+  } catch (e) {
+    return url
+  }
 }
 
 const fetchBanners = async () => {
@@ -319,12 +331,13 @@ onMounted(() => {
 /* Hero */
 .hero {
   position: relative;
-  border-bottom: 1px solid var(--border-default);
-  background: var(--bg-base);
+  overflow: hidden;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.6);
+  background: #0f1730;
 }
 
 .hero-carousel :deep(.el-carousel__container) {
-  height: clamp(320px, 40vw, 440px);
+  height: clamp(420px, 44vw, 520px);
 }
 
 .hero-slide {
@@ -334,51 +347,73 @@ onMounted(() => {
   background-position: center;
   background-repeat: no-repeat;
   cursor: pointer;
+  transform: scale(1.02);
+}
+
+.hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(100deg, rgba(9, 15, 38, 0.88) 0%, rgba(13, 21, 50, 0.66) 38%, rgba(16, 26, 60, 0.22) 68%, rgba(16, 26, 60, 0) 100%),
+    linear-gradient(180deg, rgba(9, 15, 38, 0.25) 0%, transparent 30%, transparent 70%, rgba(244, 246, 253, 0.9) 100%);
 }
 
 .hero-overlay {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   pointer-events: none;
 }
 
-.hero-card {
+.hero-content {
   pointer-events: auto;
-  max-width: 460px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
-  padding: var(--space-7);
-  box-shadow: var(--shadow-sm);
+  max-width: 560px;
+  padding-bottom: var(--space-6);
 }
 
 .hero-badge {
-  display: inline-block;
-  padding: var(--space-1) var(--space-2);
-  background: var(--info-bg);
-  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-3);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-full);
   font-size: var(--text-xs);
-  color: var(--accent);
-  font-weight: var(--font-medium);
-  margin-bottom: var(--space-4);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  margin-bottom: var(--space-5);
 }
 
 .hero-title {
-  font-size: var(--heading-1);
+  font-size: clamp(32px, 4vw, 52px);
   font-weight: var(--font-bold);
-  color: var(--text-primary);
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  margin-bottom: var(--space-3);
+  color: #ffffff;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  margin-bottom: var(--space-4);
+}
+
+.hero-title__accent {
+  display: inline-block;
+  background: linear-gradient(115deg, #c9d5ff 0%, #8fb8ff 45%, #79e8ee 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .hero-subtitle {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  line-height: var(--leading-normal);
-  margin-bottom: var(--space-5);
+  font-size: var(--text-base);
+  color: rgba(255, 255, 255, 0.78);
+  line-height: var(--leading-relaxed);
+  margin-bottom: var(--space-6);
 }
 
 .hero-actions {
@@ -387,15 +422,32 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.hero-actions :deep(.el-button--primary) {
+  background: #ffffff;
+  color: var(--accent-dim);
+  box-shadow: 0 10px 28px rgba(4, 10, 30, 0.32);
+}
+
+.hero-actions :deep(.el-button--primary:hover) {
+  background: #ffffff;
+  color: var(--accent-dim);
+  transform: translateY(-2px);
+  filter: none;
+}
+
 .hero-btn-ghost {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .hero-btn-ghost:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.75);
+  color: #ffffff;
+  transform: translateY(-2px);
 }
 
 .hero-carousel :deep(.el-carousel__indicator) {
@@ -406,21 +458,27 @@ onMounted(() => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.55);
   opacity: 1;
 }
 
 .hero-carousel :deep(.el-carousel__indicator.is-active .el-carousel__button) {
-  width: 20px;
-  border-radius: var(--radius-xs);
-  background: var(--text-inverse);
+  width: 24px;
+  border-radius: var(--radius-full);
+  background: #ffffff;
 }
 
 .hero-carousel :deep(.el-carousel__arrow) {
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--text-primary);
-  width: 36px;
-  height: 36px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  width: 38px;
+  height: 38px;
+  backdrop-filter: blur(8px);
+}
+
+.hero-carousel :deep(.el-carousel__arrow:hover) {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 /* Sections */
@@ -453,14 +511,16 @@ onMounted(() => {
 }
 
 .section-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   align-self: flex-start;
-  padding: var(--space-1) var(--space-2);
-  background: var(--bg-hover);
-  color: var(--text-secondary);
+  padding: 4px var(--space-3);
+  background: rgba(74, 107, 255, 0.1);
+  color: var(--accent);
   font-size: var(--text-xs);
-  font-weight: var(--font-medium);
-  border-radius: var(--radius-xs);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  border-radius: var(--radius-full);
 }
 
 .section-header--centered .section-badge {
@@ -500,10 +560,13 @@ onMounted(() => {
 
 /* Course filter */
 .filter-container {
-  background: var(--bg-surface);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-radius: var(--radius-xl);
   padding: var(--space-6);
-  border: 1px solid var(--border-default);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .grade-grid {
@@ -514,30 +577,40 @@ onMounted(() => {
 }
 
 .grade-btn {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   border: 1px solid var(--border-default);
-  background: var(--bg-surface);
+  background: rgba(255, 255, 255, 0.75);
   color: var(--text-secondary);
   font-family: inherit;
   cursor: pointer;
-  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+  transition: transform var(--transition-fast), border-color var(--transition-fast),
+    background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .grade-btn:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-hover);
+  border-color: rgba(74, 107, 255, 0.35);
+  background: #fff;
   color: var(--text-primary);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(41, 58, 130, 0.08);
 }
 
 .grade-btn--active {
-  border-color: var(--accent);
-  background: var(--info-bg);
-  color: var(--accent);
+  border-color: transparent;
+  background: var(--gradient-brand);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(74, 107, 255, 0.3);
+}
+
+.grade-btn--active:hover {
+  color: #fff;
+  transform: translateY(-2px);
 }
 
 .grade-btn__icon {
@@ -546,12 +619,12 @@ onMounted(() => {
 
 .grade-btn__label {
   font-size: var(--text-sm);
-  font-weight: var(--font-medium);
+  font-weight: var(--font-semibold);
 }
 
 .courses-panel {
-  background: var(--bg-deep);
-  border-radius: var(--radius-sm);
+  background: rgba(244, 247, 255, 0.8);
+  border-radius: var(--radius-lg);
   padding: var(--space-5);
   border: 1px solid var(--border-subtle);
 }
@@ -601,17 +674,19 @@ onMounted(() => {
   gap: var(--space-3);
   width: 100%;
   padding: var(--space-3) var(--space-4);
-  background: var(--bg-surface);
+  background: rgba(255, 255, 255, 0.85);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--transition-fast);
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .course-card:hover {
-  border-color: var(--border-strong);
+  border-color: rgba(74, 107, 255, 0.32);
+  transform: translateX(2px);
+  box-shadow: 0 6px 18px rgba(41, 58, 130, 0.07);
 }
 
 .course-card__icon {
@@ -650,8 +725,11 @@ onMounted(() => {
 
 /* Features */
 .features-section {
-  background: var(--bg-base);
-  border-top: 1px solid var(--border-default);
+  position: relative;
+  background: rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(255, 255, 255, 0.7);
   padding: var(--section-gap-lg) 0;
 }
 
@@ -663,27 +741,31 @@ onMounted(() => {
 
 .feature-card {
   padding: var(--space-7) var(--space-5);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  transition: border-color var(--transition-fast);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
 .feature-card:hover {
-  border-color: var(--border-strong);
+  transform: translateY(-4px);
+  border-color: rgba(74, 107, 255, 0.24);
+  box-shadow: 0 16px 36px rgba(41, 58, 130, 0.1);
 }
 
 .feature-card__icon {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius);
+  background: var(--gradient-brand-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-secondary);
+  color: var(--accent);
   font-size: var(--text-xl);
   margin-bottom: var(--space-4);
+  box-shadow: inset 0 0 0 1px rgba(74, 107, 255, 0.12);
 }
 
 .feature-card h3 {
@@ -718,7 +800,13 @@ onMounted(() => {
 
 @media (max-width: 767px) {
   .hero-carousel :deep(.el-carousel__container) {
-    height: 300px;
+    height: 400px;
+  }
+
+  .hero-scrim {
+    background:
+      linear-gradient(180deg, rgba(9, 15, 38, 0.5) 0%, rgba(9, 15, 38, 0.72) 55%, rgba(9, 15, 38, 0.9) 100%),
+      linear-gradient(180deg, transparent 60%, rgba(244, 246, 253, 0.85) 100%);
   }
 
   .hero-overlay {
@@ -726,20 +814,20 @@ onMounted(() => {
   }
 
   .hero-overlay .container {
-    padding-bottom: var(--space-4);
+    padding-bottom: var(--space-6);
   }
 
-  .hero-card {
-    max-width: none;
-    padding: var(--space-5);
+  .hero-content {
+    padding-bottom: 0;
   }
 
   .hero-title {
-    font-size: var(--text-xl);
+    font-size: var(--text-3xl);
   }
 
   .hero-subtitle {
-    display: none;
+    font-size: var(--text-sm);
+    margin-bottom: var(--space-4);
   }
 
   .section {
@@ -751,7 +839,7 @@ onMounted(() => {
   }
 
   .grade-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .filter-container {

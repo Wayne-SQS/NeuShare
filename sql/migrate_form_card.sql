@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS `form_card` (
 
 -- 示例数据
 INSERT INTO `form_card` (`title`, `resource_type`, `resource_id`, `content_url`, `sort_order`, `status`) VALUES
-('数据结构与算法课件合集', 'book',    2,  'https://example.com/files/dsa-slides.zip',    1, 1),
-('Python数据分析入门教程', 'video',   9,  'https://example.com/files/python-data.mp4',    2, 1),
-('C语言-学生管理系统源码', 'software', 8, 'https://example.com/files/student-mgmt-c.zip', 3, 0);
+-- 2026-12-08 清洗：原 example.com 死链改为站内资源详情路由（见 V9）
+('数据结构与算法课件合集', 'book',    2,  '/resource/2',    1, 1),
+('Python数据分析入门教程', 'video',   9,  '/resource/9',    2, 1),
+('C语言-学生管理系统源码', 'software', 8, '/resource/8', 3, 0);

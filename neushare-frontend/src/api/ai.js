@@ -66,6 +66,11 @@ export const deleteMemory = (id) => aiRequest.delete(`/memory/${id}`).then((r) =
 
 export const clearMemories = () => aiRequest.delete('/memory').then((r) => r.data)
 
+// ---------------- 学习自评 ----------------
+// 「会了 / 没会」写进当前用户的长期记忆（category=progress），下一轮回答会自动照顾
+export const sendStudyFeedback = (payload) =>
+  aiRequest.post('/study/feedback', payload).then((r) => r.data)
+
 // ---------------- 流式聊天（SSE） ----------------
 /**
  * @param {Object} opts
@@ -80,6 +85,10 @@ export const clearMemories = () => aiRequest.delete('/memory').then((r) => r.dat
  * @param {(sources:Array)=>void} [opts.onWebSources] 联网网页来源
  * @param {(resources:Array)=>void} [opts.onResources]
  * @param {(stats:Object)=>void} [opts.onStats] 运行时状态：轮次/上下文/token
+ * @param {(quiz:Object)=>void} [opts.onQuiz] 自测题卡片
+ * @param {(plan:Object)=>void} [opts.onStudyPlan] 学习计划卡片
+ * @param {(outline:Object)=>void} [opts.onOutline] 知识大纲卡片
+ * @param {(items:string[])=>void} [opts.onSuggestions] 可点击的追问建议
  * @param {(msg:string)=>void} [opts.onNotice] 降级提示（联网不可用等）
  * @param {(msg:string)=>void} [opts.onError]
  * @param {(conversationId:number)=>void} [opts.onDone]
@@ -131,6 +140,14 @@ export function chatStream(opts) {
         opts.onNotice && opts.onNotice((data && data.message) || '')
       } else if (event === 'resources') {
         opts.onResources && opts.onResources((data && data.resources) || [])
+      } else if (event === 'quiz') {
+        opts.onQuiz && opts.onQuiz((data && data.quiz) || null)
+      } else if (event === 'study_plan') {
+        opts.onStudyPlan && opts.onStudyPlan((data && data.study_plan) || null)
+      } else if (event === 'outline') {
+        opts.onOutline && opts.onOutline((data && data.outline) || null)
+      } else if (event === 'suggestions') {
+        opts.onSuggestions && opts.onSuggestions((data && data.suggestions) || [])
       } else if (event === 'error') {
         const msg = (data && data.message) || 'AI 服务出错了'
         opts.onError && opts.onError(msg)

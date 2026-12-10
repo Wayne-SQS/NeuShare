@@ -13,9 +13,12 @@ from langchain_core.messages import SystemMessage
 from langchain_core.tools import tool
 
 from app.agent import checkpointer as ckpt
+from app.agent import mcp_tools
 from app.agent.guardrails import SYSTEM_PROMPT, format_tool_result, web_search
 from app.agent.llm import get_llm
+from app.agent.routing import route_hint
 from app.agent.tools import retrieve_notes, search_resources
+from app.agent.study_tools import generate_quiz, make_study_plan, build_outline
 from app.agent.middleware import ask_user_tool, build_middleware
 
 # 说明：saver 在 FastAPI lifespan 里初始化（AsyncSqliteSaver 必须建在事件循环内），
@@ -71,6 +74,11 @@ class NeushareAgentState(AgentState):
     guard: dict
     # 当前挂起的 interrupt（恢复后清空）
     interrupt: dict | None
+    # 本轮路由结论（RouterMiddleware 写入，跨轮保留以便「再来一道」沿用上一分支）
+    route: dict
+    # 本轮快捷指令 / 当前浏览资料，供路由判定（stream.py 每轮写入）
+    command: str
+    resource_id: int | None
 
 
 def build_prompt(state) -> list:
@@ -84,14 +92,20 @@ def build_prompt(state) -> list:
     """
     summary = ""
     memory = ""
+    route = None
     if isinstance(state, dict):
         summary = state.get("summary") or ""
         memory = state.get("memory") or ""
+        route = state.get("route")
     base = SYSTEM_PROMPT
     if memory:
         base += "\n\n[关于该用户的长期记忆，仅供参考，不要主动复述]\n" + memory
     if summary:
         base += f"\n\n[此前对话摘要]\n{summary}"
+    # 路由分支约束放最后：越靠后越接近本轮，模型更容易遵守
+    hint = route_hint(route)
+    if hint:
+        base += "\n\n[本轮分支约束]\n" + hint
     return [SystemMessage(content=base)]
 
 
@@ -136,7 +150,15 @@ def get_agent(
 ):
     from app.services.byok import fingerprint  # 延迟导入，避免 config 初始化顺序耦合
 
-    key = (bool(thinking), reasoning_effort or "", fingerprint(api_key), fingerprint(tavily_key))
+    # MCP 工具集也算缓存键的一部分：新装/下线服务后必须重建图，
+    # 否则模型看到的是旧的工具表。
+    key = (
+        bool(thinking),
+        reasoning_effort or "",
+        fingerprint(api_key),
+        fingerprint(tavily_key),
+        mcp_tools.fingerprint(),
+    )
     agent = _agents.get(key)
     if agent is None:
         if len(_agents) >= _AGENT_CACHE_MAX:
@@ -144,10 +166,18 @@ def get_agent(
         agent = create_agent(
             model=get_llm(thinking, reasoning_effort, api_key or None),
             tools=[
+                # 站内 / 联网检索
                 retrieve_notes,
                 search_resources,
                 make_web_search_tool(tavily_key),
+                # 辅助学习：出题、计划、大纲（内容由 study.py 的确定性规则生成）
+                generate_quiz,
+                make_study_plan,
+                build_outline,
+                # 向用户提问（HITL 中断点）
                 ask_user_tool,
+                # 外部 MCP 工具（论文检索 / 网页正文等；lifespan 预加载，失败即空表）
+                *mcp_tools.get_tools(),
             ],
             middleware=build_middleware(
                 thinking, reasoning_effort, api_key, neushare_prompt

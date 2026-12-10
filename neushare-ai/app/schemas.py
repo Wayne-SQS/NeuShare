@@ -10,11 +10,14 @@ class ChatRequest(BaseModel):
     thinking: bool = False
     # 思考强度：low / high / max；不传用服务端默认
     reasoning_effort: Optional[Literal["low", "high", "max"]] = None
-    # 快捷指令（对应前端 /联网 /站内 /压缩）：
+    # 快捷指令（对应前端 /联网 /站内 /压缩 /出题 /计划 /梳理 /讲解）：
     #   web      —— 本轮强制联网检索
     #   platform —— 本轮禁用联网，只用站内工具
     #   compact  —— 只做一次归纳压缩，不调模型回答
-    command: Optional[Literal["web", "platform", "compact"]] = None
+    #   quiz / plan / outline / explain —— 辅助学习（见 app/agent/study.py）
+    command: Optional[
+        Literal["web", "platform", "compact", "quiz", "plan", "outline", "explain"]
+    ] = None
 
 
 class ConversationCreate(BaseModel):
@@ -49,3 +52,18 @@ class MemoryUpdate(BaseModel):
     content: Optional[str] = Field(None, min_length=1, max_length=500)
     category: Optional[MemoryCategory] = None
     enabled: Optional[bool] = None
+
+
+# ---------------- 自测反馈（学习闭环）----------------
+
+class StudyFeedback(BaseModel):
+    """用户在自测卡片上点「会了 / 没会」。
+
+    只写当前用户自己的长期记忆（category=progress），不接受客户端指定 user_id，
+    也不接受任意 category —— 避免变成一个能往别人记忆里塞内容的接口。
+    """
+
+    topic: str = Field(..., min_length=1, max_length=120)
+    mastered: bool = Field(..., description="true=已掌握，false=未掌握、需按间隔复习")
+    item_id: Optional[int] = Field(None, ge=1, le=1000)
+    conversation_id: Optional[int] = None

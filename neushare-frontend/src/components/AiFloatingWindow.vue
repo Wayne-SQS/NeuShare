@@ -152,6 +152,7 @@
                     >
                       <div class="source-head">
                         <el-icon class="source-icon"><Document /></el-icon>
+                        <span class="source-ref">{{ s.ref || i + 1 }}</span>
                         <span class="source-title">{{ s.title || s.file_name || '学习笔记' }}</span>
                         <el-icon v-if="s.resource_id" class="source-arrow"><ArrowRight /></el-icon>
                       </div>
@@ -203,6 +204,96 @@
                       </div>
                     </a>
                   </div>
+                </div>
+
+                <!-- 辅助学习卡片：题目 / 计划 / 大纲由后端工具生成，模型正文不再复述 -->
+                <div v-if="m.quiz" class="attach-block study-block">
+                  <div class="attach-title"><el-icon><EditPen /></el-icon> 自测题 · 先想再看答案</div>
+                  <div v-if="!m.quiz.items || !m.quiz.items.length" class="study-empty">
+                    {{ m.quiz.notice || '站内暂无可用资料' }}
+                  </div>
+                  <div v-for="item in m.quiz.items" :key="item.id" class="quiz-item">
+                    <div class="quiz-q"><span class="quiz-no">{{ item.id }}</span>{{ item.question }}</div>
+                    <button
+                      v-if="!isRevealed(idx, item.id)"
+                      class="quiz-btn"
+                      type="button"
+                      @click="reveal(idx, item.id)"
+                    >查看答案</button>
+                    <div v-else class="quiz-answer">
+                      <div class="quiz-a"><strong>答案</strong> {{ item.answer }}</div>
+                      <div v-if="item.explanation" class="quiz-explain">原文：{{ item.explanation }}</div>
+                      <div v-if="item.hint" class="quiz-hint">{{ item.hint }}</div>
+                      <div class="quiz-actions">
+                        <button
+                          class="quiz-rate ok"
+                          type="button"
+                          :disabled="feedbackState[keyOf(idx, item.id)] === 'ok'"
+                          @click="rate(idx, item, m.quiz.topic, true)"
+                        >会了</button>
+                        <button
+                          class="quiz-rate no"
+                          type="button"
+                          :disabled="feedbackState[keyOf(idx, item.id)] === 'ok'"
+                          @click="rate(idx, item, m.quiz.topic, false)"
+                        >没会，记下来</button>
+                        <span v-if="feedbackState[keyOf(idx, item.id)] === 'ok'" class="quiz-saved">已记入学习进度</span>
+                        <span v-else-if="feedbackState[keyOf(idx, item.id)] === 'fail'" class="quiz-failed">记录失败，可重试</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-if="m.studyPlan && m.studyPlan.schedule" class="attach-block study-block">
+                  <div class="attach-title">
+                    <el-icon><Calendar /></el-icon>
+                    {{ m.studyPlan.days }} 天学习计划 · {{ m.studyPlan.topic }}
+                  </div>
+                  <div v-for="d in m.studyPlan.schedule" :key="d.day" class="plan-day">
+                    <div class="plan-head">
+                      <span class="plan-day-no">D{{ d.day }}</span>
+                      <span class="plan-phase">{{ d.phase }}</span>
+                      <span class="plan-goal">{{ d.goal }}</span>
+                    </div>
+                    <ul class="plan-tasks">
+                      <li v-for="(t, ti) in d.tasks" :key="ti">{{ t }}</li>
+                    </ul>
+                    <div v-if="d.review_days && d.review_days.length" class="plan-review">
+                      回顾 D{{ d.review_days.join(' / D') }}
+                    </div>
+                    <div class="plan-check">{{ d.checkpoint }}</div>
+                  </div>
+                  <div v-if="m.studyPlan.resources && m.studyPlan.resources.length" class="plan-res">
+                    站内配套：
+                    <a
+                      v-for="r in m.studyPlan.resources"
+                      :key="r.resource_id"
+                      class="plan-res-link"
+                      @click="goResource(r.resource_id)"
+                    >#{{ r.resource_id }} {{ r.title }}</a>
+                  </div>
+                  <div v-else class="study-empty">站内暂未找到配套资料（计划不含虚构资源）</div>
+                </div>
+
+                <div v-if="m.outline && m.outline.sections && m.outline.sections.length" class="attach-block study-block">
+                  <div class="attach-title"><el-icon><Collection /></el-icon> 知识大纲 · {{ m.outline.topic }}</div>
+                  <div v-for="(s, si) in m.outline.sections" :key="si" class="outline-sec">
+                    <div class="outline-title">{{ s.title }}</div>
+                    <div v-for="(p, pi) in s.points" :key="pi" class="outline-point">
+                      · {{ p.text }}<span v-if="p.ref" class="ref-inline">[{{ p.ref }}]</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 追问建议：纯规则生成，点一下直接发问 -->
+                <div v-if="m.suggestions && m.suggestions.length && !ai.streaming" class="suggest-row">
+                  <button
+                    v-for="(s, si) in m.suggestions"
+                    :key="si"
+                    class="suggest-chip"
+                    type="button"
+                    @click="send(s)"
+                  >{{ s }}</button>
                 </div>
 
                 <div v-if="m.notice" class="msg-notice">⚠ {{ m.notice }}</div>
@@ -302,6 +393,39 @@ const input = ref('')
 const messagesEl = ref(null)
 // 思考过程折叠状态（按消息下标）
 const expandedReasoning = ref({})
+
+// ---------- 学习卡片交互 ----------
+// 答案展开 / 自评结果按「消息下标:题目 id」隔离；换会话时清空，避免串题
+const revealed = ref({})
+const feedbackState = ref({})
+function keyOf(msgIdx, itemId) {
+  return `${msgIdx}:${itemId}`
+}
+function isRevealed(msgIdx, itemId) {
+  return !!revealed.value[keyOf(msgIdx, itemId)]
+}
+function reveal(msgIdx, itemId) {
+  revealed.value = { ...revealed.value, [keyOf(msgIdx, itemId)]: true }
+}
+async function rate(msgIdx, item, topic, mastered) {
+  const ok = await ai.submitStudyFeedback({
+    topic: topic || '该知识点',
+    item_id: item.id,
+    mastered,
+    conversation_id: ai.currentId || undefined
+  })
+  feedbackState.value = {
+    ...feedbackState.value,
+    [keyOf(msgIdx, item.id)]: ok ? 'ok' : 'fail'
+  }
+}
+watch(
+  () => ai.currentId,
+  () => {
+    revealed.value = {}
+    feedbackState.value = {}
+  }
+)
 
 // ---------- 快捷指令 ----------
 const cmdIndex = ref(0)
@@ -409,7 +533,9 @@ const exampleQuestions = [
   '伴随矩阵的秩有什么性质？',
   '操作系统常见的进程调度算法有哪些？',
   '帮我推荐线性代数的学习资源',
-  '考研 408 计算机学科该怎么复习？'
+  '/出题 测一下进程调度',
+  '/计划 考研 408 复习 14 天',
+  '/梳理 线性代数的知识框架'
 ]
 
 // 登录后初始化一次会话列表；退出登录则收起面板
@@ -478,6 +604,8 @@ function renderContent(text) {
     .replace(/>/g, '&gt;')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
+    // [1] / [2] 是站内引用编号，与「引用来源」卡片一一对应
+    .replace(/\[(\d{1,2})\]/g, '<span class="ref-badge">$1</span>')
 }
 
 function goResource(id) {
@@ -545,19 +673,19 @@ watch(
   height: 56px;
   border-radius: 50%;
   border: none;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-secondary) 100%);
+  background: var(--gradient-brand);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.45), 0 2px 6px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 10px 26px rgba(74, 107, 255, 0.45), 0 2px 6px rgba(74, 107, 255, 0.25);
   transition: transform var(--transition-fast), box-shadow var(--transition-fast);
   position: relative;
 }
 .ai-fab:hover {
   transform: translateY(-3px) scale(1.06);
-  box-shadow: 0 14px 30px rgba(37, 99, 235, 0.55), 0 4px 10px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 16px 34px rgba(74, 107, 255, 0.52), 0 4px 10px rgba(74, 107, 255, 0.3);
 }
 .ai-fab:active {
   transform: translateY(-1px) scale(1.02);
@@ -576,7 +704,7 @@ watch(
   border: 2px solid var(--accent);
 }
 @keyframes ai-pulse {
-  0%, 100% { box-shadow: 0 8px 22px rgba(37, 99, 235, 0.45), 0 2px 6px rgba(37, 99, 235, 0.25); }
+  0%, 100% { box-shadow: 0 8px 22px rgba(74, 107, 255, 0.45), 0 2px 6px rgba(74, 107, 255, 0.25); }
   50% { box-shadow: 0 8px 32px rgba(16, 185, 129, 0.65), 0 2px 6px rgba(16, 185, 129, 0.3); }
 }
 
@@ -588,10 +716,12 @@ watch(
   width: 400px;
   height: min(72vh, 660px);
   min-height: 480px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 28px 70px rgba(41, 58, 130, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.7);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -605,7 +735,7 @@ watch(
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+  background: var(--gradient-brand);
   z-index: 3;
   pointer-events: none;
 }
@@ -959,9 +1089,9 @@ watch(
   flex-shrink: 0;
 }
 .avatar-ai {
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--gradient-brand);
   color: #fff;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 2px 6px rgba(74, 107, 255, 0.25);
 }
 .avatar-user {
   background: var(--bg-hover);
@@ -994,11 +1124,11 @@ watch(
 }
 /* 用户气泡：右下角更锐，主色填充 */
 .msg-user .bubble {
-  background: linear-gradient(135deg, var(--accent), var(--accent-light));
+  background: var(--gradient-brand);
   border-color: transparent;
   color: var(--text-inverse);
   border-bottom-right-radius: 4px;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 4px 12px rgba(74, 107, 255, 0.25);
 }
 .bubble-error {
   border-color: var(--danger);
@@ -1359,7 +1489,7 @@ watch(
   padding: 0 14px;
   border: none;
   border-radius: var(--radius-sm);
-  background: linear-gradient(135deg, var(--accent), var(--accent-light));
+  background: var(--gradient-brand);
   color: var(--text-inverse);
   font-size: 12px;
   font-weight: var(--font-medium);
@@ -1369,10 +1499,10 @@ watch(
   gap: 4px;
   transition: var(--transition-fast);
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 2px 8px rgba(74, 107, 255, 0.25);
 }
 .send-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-dim), var(--accent));
+  filter: brightness(1.06);
   transform: translateY(-1px);
 }
 .send-btn:disabled {
@@ -1426,5 +1556,203 @@ watch(
   .example-grid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/* ---------- 辅助学习卡片（中性半透明，亮/暗主题都可读） ---------- */
+.study-block {
+  border-top: 1px dashed rgba(127, 127, 127, 0.25);
+  padding-top: 8px;
+}
+.study-empty {
+  font-size: 12px;
+  opacity: 0.72;
+  line-height: 1.6;
+}
+.quiz-item {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(127, 127, 127, 0.18);
+  border-radius: 10px;
+  background: rgba(127, 127, 127, 0.06);
+}
+.quiz-q {
+  font-size: 13px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.quiz-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  font-size: 11px;
+  background: var(--el-color-primary, #4a6bff);
+  color: #fff;
+}
+.quiz-btn,
+.quiz-rate {
+  margin-top: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.quiz-btn:hover,
+.quiz-rate:hover:not(:disabled) {
+  border-color: var(--el-color-primary, #4a6bff);
+}
+.quiz-rate {
+  margin-right: 6px;
+}
+.quiz-rate.ok:hover:not(:disabled) {
+  color: #2e9e5b;
+  border-color: #2e9e5b;
+}
+.quiz-rate.no:hover:not(:disabled) {
+  color: #d97706;
+  border-color: #d97706;
+}
+.quiz-rate:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.quiz-answer {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.quiz-a strong {
+  color: var(--el-color-primary, #4a6bff);
+}
+.quiz-explain,
+.quiz-hint {
+  margin-top: 4px;
+  opacity: 0.72;
+  word-break: break-word;
+}
+.quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.quiz-saved {
+  font-size: 11px;
+  color: #2e9e5b;
+}
+.quiz-failed {
+  font-size: 11px;
+  color: #d97706;
+}
+.plan-day {
+  padding: 8px 0;
+  border-bottom: 1px dashed rgba(127, 127, 127, 0.2);
+}
+.plan-day:last-of-type {
+  border-bottom: none;
+}
+.plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.plan-day-no {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--el-color-primary, #4a6bff);
+  color: #fff;
+  font-weight: 600;
+}
+.plan-phase {
+  font-weight: 600;
+}
+.plan-goal {
+  opacity: 0.78;
+}
+.plan-tasks {
+  margin: 5px 0 3px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.plan-review,
+.plan-check {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.plan-res {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.plan-res-link {
+  margin-right: 8px;
+  color: var(--el-color-primary, #4a6bff);
+  cursor: pointer;
+}
+.outline-sec {
+  margin-bottom: 8px;
+}
+.outline-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.outline-point {
+  padding-left: 8px;
+  font-size: 12px;
+  line-height: 1.7;
+  opacity: 0.85;
+}
+.ref-inline,
+.source-ref {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--el-color-primary, #4a6bff);
+}
+.source-ref {
+  margin: 0 6px 0 2px;
+  padding: 0 5px;
+  border: 1px solid var(--el-color-primary, #4a6bff);
+  border-radius: 6px;
+}
+/* v-html 生成的内容没有 scoped 属性，必须走 :deep */
+.msg-content :deep(.ref-badge) {
+  display: inline-block;
+  min-width: 14px;
+  margin: 0 2px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--el-color-primary, #4a6bff);
+  border: 1px solid var(--el-color-primary, #4a6bff);
+}
+.suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(127, 127, 127, 0.25);
+}
+.suggest-chip {
+  padding: 4px 10px;
+  font-size: 12px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.suggest-chip:hover {
+  border-color: var(--el-color-primary, #4a6bff);
+  color: var(--el-color-primary, #4a6bff);
 }
 </style>

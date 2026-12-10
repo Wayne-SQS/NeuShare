@@ -51,3 +51,6 @@ _insert_test_data.*
 /backups/
 # AI 服务 checkpointer 落盘目录
 /neushare-ai/data/
+
+# 外部 MCP 服务各自的隔离 venv（每台机器按需装，不进仓库）
+neushare-ai/.mcp-venv*/

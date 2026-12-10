@@ -60,10 +60,14 @@ uvicorn app.main:app --port 8000
 python -m pytest tests -q              # 护栏测试，无需 API key
 
 # 数据库初始化
-# 1. 确保 MySQL 8 运行中（本机 docker 映射到宿主 3307）
+# 1. 确保 MySQL 8 运行中（本机 docker 映射到宿主 3308）
 # 2. 执行 sql/init.sql 建库+建表+种子数据（表结构唯一来源，人工执行）
 # 3. 增量迁移交给 python -m tools.migrate up（带版本表，可重复执行）
 #    顺序：V3 评论点赞 → V4 AI 会话 → V5V6V7 结构化检索 → V8 跨会话记忆
+#          → V9 资料清洗 → V10 发布者授权字段 allow_ai_parse
+#    ⚠️ 直接由 init.sql 建出来的库没有迁移历史，`migrate up` 会尝试重跑 V3–V9。
+#       这种「既有库」请用 `python -m tools.migrate baseline` 记为已应用，
+#       再单独执行需要补的脚本（V10 已写成幂等，可重复跑）。
 
 # 鸿蒙 App
 # DevEco Studio 打开项目根目录 → Sync → Run
@@ -97,13 +101,17 @@ NeuShare/
 │
 ├── neushare-ai/                # AI 智能体服务（FastAPI + LangGraph, :8000）
 │   └── app/
-│       ├── agent/              # LangGraph 图 · 工具 · 护栏(guardrails) · SSE 流
+│       ├── agent/              # LangGraph 图 · 工具 · 护栏 · SSE 流
+│       │   ├── study.py        # 辅助学习纯逻辑：出题 / 计划 / 大纲 / 追问 / 自评文本
+│       │   ├── study_tools.py  # 3 个 LangChain @tool（generate_quiz / make_study_plan / build_outline）
+│       │   └── resource_context.py  # 资料 ID → 主后端详情 → 注入上下文
 │       ├── auth/               # JWT 与主后端互通（同一 JWT_SECRET）
 │       ├── db/                 # 会话/消息持久化
-│       ├── ingestion/          # 资源 → 切分 → FAISS 向量入库
+│       ├── ingestion/          # 资源 → 切分 → FAISS（含增量刷新 manifest）
+│       ├── memory/             # 跨会话长期记忆（MySQL ai_user_memory）
 │       └── middleware/         # 限流
 │
-├── sql/                        # init.sql 建表 + 各版本增量迁移（V3–V8）
+├── sql/                        # init.sql 建表 + 各版本增量迁移（V3–V10）
 │
 ├── deploy/                     # 上线配置：HTTPS nginx、自签证书脚本、compose TLS 覆盖层
 │
@@ -304,6 +312,7 @@ httpClient.del<T>('/api/resource/delete/' + id);
 - 轮播图: `imageUrl`, `linkUrl`（非 `image`/`link`）
 - 评论: `nickname`, `avatarUrl`, `children`（非 `userName`/`replies`）
 - 收藏检查: `res.data.isFavorite`（非 `isFavorited`）
+- 资源 AI 授权: `allowAiParse`（`0`/`1`，非布尔；前端用 `Number(v) === 1` 判定）
 - 关注检查: `res.data.isFollowing`（返回 Map 对象，非裸 boolean）
 - 帖子标签/图片/文件: JSON 字符串需前端 `JSON.parse()`（如 `"[\"AI\",\"课程\"]"`）
 - 帖子作者: `authorNickname`, `authorAvatarUrl`, `authorCollege`
@@ -328,6 +337,17 @@ httpClient.del<T>('/api/resource/delete/' + id);
 - **点击热区 ≥ 40vp**：所有可交互元素满足最小触控区域
 - **沉浸式状态栏**：`EntryAbility` 中设置 `window.setWindowSystemBarProperties({ statusBarColor: 'transparent' })`
 - **本地 JSON 兜底**：所有数据获取操作先用本地 JSON 数据渲染首屏，再异步刷新 API 数据
+
+### 7. Web 端 AI 助手有两个独立渲染入口（改功能必须同时改）
+
+| 入口 | 文件 | 状态来源 |
+|---|---|---|
+| 全局悬浮窗 | `src/components/AiFloatingWindow.vue` | Pinia `store/modules/ai.js` |
+| `/ai` 全屏专注页 | `src/views/AiAssistantView.vue` | 组件内 `ref`，自己直接调 `chatStream` |
+
+两者**不共用消息渲染**：新增 SSE 事件要同时改 `src/api/ai.js`、
+store（悬浮窗）和全屏页三处；`src/utils/aiCommands.js` 是指令定义的唯一来源。
+全屏页的联网来源 / 降级提示 / 思考过程曾误嵌在「推荐资料」`v-if` 内，已移到同一层独立渲染。
 
 ---
 
@@ -428,10 +448,20 @@ httpClient.del<T>('/api/resource/delete/' + id);
 
 ## 数据库
 
-- 库名: `neushare`（本机 docker 映射到宿主 3307）
+- 库名: `neushare`（本机 docker 映射到宿主 3308）
 - 表结构唯一来源: `sql/init.sql`；ORM 模型只保留 `User`，其余表一律走 raw SQL（`text(...)`）
 - 表: user, resource, category, comment, favorite, banner, form_card, resource_like, notification, follow, post, post_comment, post_like, post_favorite
-- 预置种子数据：8 个用户（密码 BCrypt 加密，原始值见 init.sql）、12 个分类、14 个资源、17 条评论、12 条收藏、3 张轮播图、119 条课程链接
+- **`resource.allow_ai_parse`（V10，2026-12）**：发布者是否授权 AI 解析这份资料的正文。
+  `0`=未授权（默认，正文整份不进 RAG 知识库，AI 只能用原来的站内关键词检索）、
+  `1`=授权。上传页有勾选框；AI 服务 `loader._ai_parse_authorized` 只认这一列。
+  改完要调 `POST /ai/index/refresh` 才生效（没有审核/授权事件 webhook）。
+- 预置种子数据：8 个用户（密码 BCrypt 加密，原始值见 init.sql）、12 个分类、115 个资源
+  （2026-12-08 V9 清洗后 105 条已发布 / 10 条下架）、17 条评论、12 条收藏、3 张轮播图、119 条课程链接
+- **资料清洗（2026-12-08）**：`sql/migration_V9_resource_cleanup.sql` 是静态种子对齐脚本，
+  `sql/migration_V9_live_cleanup.sql` 是在线库按实测脏值条件更新的脚本（幂等）。
+  20 个「NeuShare 演示占位文件」+ 1 个损坏 PDF 已移入 `uploads/_quarantine_20261208/`，
+  **不要删除**：契约测试夹具 `neushare-backend-py/tests/contract/seed/files/` 有 20 个同名文件，
+  是测试基准，删了契约回归会挂。清洗后需 `POST /ai/index/rebuild` 重建 FAISS 索引。
 
 ### 公开路径与鉴权
 
@@ -554,6 +584,8 @@ httpClient.del<T>('/api/resource/delete/' + id);
 | `docs/01`–`docs/06` | 需求背景 / 基本功能 / 拓展功能 / 智能体与 RAG 方案 / 产品视角 / OSS 迁移计划 |
 | [`docs/07-后端Python化迁移计划.md`](./docs/07-后端Python化迁移计划.md) | 后端从 Spring Boot 迁到 FastAPI 的完整方案与实施进度 |
 | [`docs/08-网课资源清单.md`](./docs/08-网课资源清单.md) | 12 个课程分类的 B 站课程数据源 |
+| [`docs/10-智能体中间件设计.md`](./docs/10-智能体中间件设计.md) | 中间件栈顺序、HITL 中断与恢复 |
+| [`docs/11-学习助手能力升级.md`](./docs/11-学习助手能力升级.md) | 学习工具链、引用编号、增量索引、SSE 新事件与边界 |
 | `docs/HarmonyOS-*.md`、`docs/配色美化方案.md` | 鸿蒙端开发教程与视觉设计 |
 | [`docs/历史/`](./docs/历史/) | 已完成阶段的日志与计划，**只存档不再维护** |
 | [`neushare-backend-py/tests/contract/FINDINGS.md`](./neushare-backend-py/tests/contract/FINDINGS.md) | 契约基准比对暴露的 8 类差异及根因 |

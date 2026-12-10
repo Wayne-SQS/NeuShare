@@ -19,11 +19,13 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 
 from langchain_core.messages import AIMessage, RemoveMessage, ToolMessage
 
+from app.agent.study import build_suggestions
 from app.agent.graph import get_agent
 from app.agent.history import seed_thread
 from app.agent.middleware.resilience import mark_tokens_emitted, reset_tokens_emitted
@@ -45,6 +47,26 @@ COMMAND_HINTS = {
     "platform": (
         "\n\n[本轮指令] 只用 retrieve_notes / search_resources 检索平台资料作答，"
         "禁止调用 web_search。"
+    ),
+    "quiz": (
+        "\n\n[本轮指令] 必须调用 generate_quiz，基于站内笔记出一套自测题；"
+        "站内没有资料时如实说明，绝不自行编题。禁止调用 web_search。"
+        "题目由界面卡片展示，正文只写一句引导。"
+    ),
+    "plan": (
+        "\n\n[本轮指令] 必须调用 make_study_plan 生成按天推进的学习计划；"
+        "用户给了天数（如「14 天」「两周」）就按该天数传 days 参数，没给就用 7。"
+        "计划里只引用工具真实返回的站内资源，没有就明说暂无配套资料。"
+        "正文只点明重点，不要复述整张计划。"
+    ),
+    "outline": (
+        "\n\n[本轮指令] 必须调用 build_outline 把站内笔记整理成知识大纲；"
+        "站内没有资料时如实说明，不凭印象补写知识点。禁止调用 web_search。"
+    ),
+    "explain": (
+        "\n\n[本轮指令] 用费曼式分层讲解：先给一句直觉类比，再给准确定义，"
+        "再给一个具体例子，最后列 1-2 个易错点。优先用 retrieve_notes 找站内依据；"
+        "找不到就明确说明「以下是通用解释，平台暂未收录」，不要冒充站内资料。"
     ),
 }
 
@@ -219,6 +241,16 @@ def _last_ai_text(messages) -> str:
     return ""
 
 
+def _last_user_text(messages) -> str:
+    """恢复中断时从图状态里找本轮原始问题，用来生成追问建议。"""
+    for msg in reversed(messages or []):
+        if getattr(msg, "type", "") == "human":
+            text = _message_text(msg)
+            if text.strip():
+                return text[:200]
+    return ""
+
+
 async def _graph_events(
     agent,
     graph_input,
@@ -231,6 +263,7 @@ async def _graph_events(
     context_tokens_est: int,
     summary: str = "",
     compacted: bool = False,
+    question: str = "",
 ):
     """跑一次图，按事件契约吐 (event_type, payload)。
 
@@ -242,6 +275,10 @@ async def _graph_events(
         "sources": [],
         "resources": [],
         "web_sources": [],
+        # 学习卡片：工具结果经 SSE 单独渲染，正文不重复
+        "quiz": None,
+        "study_plan": None,
+        "outline": None,
         "interrupted": False,
     }
     seen_note, seen_res, seen_web = set(), set(), set()
@@ -305,6 +342,17 @@ async def _graph_events(
                 except Exception:  # noqa: BLE001
                     data = {}
                 if isinstance(data, dict):
+                    # 辅助学习工具：题目 / 计划 / 大纲各走一种 SSE 事件，
+                    # 前端渲染成独立卡片，模型正文不必复述内容。
+                    for field, event in (
+                        ("quiz", "quiz"),
+                        ("study_plan", "study_plan"),
+                        ("outline", "outline"),
+                    ):
+                        card = data.get(field)
+                        if isinstance(card, dict):
+                            collected[event] = card
+                            yield (event, card)
                     if data.get("notes"):
                         for n in data["notes"]:
                             key = n.get("file_name") or n.get("title")
@@ -378,8 +426,26 @@ async def _graph_events(
     guard_state = final_state.get("guard") or {}
     final_stats["guard_blocked"] = bool(guard_state.get("blocked"))
     final_stats["guard_code"] = str(guard_state.get("code") or "")
+    # 本轮路由（条件跳转的结果）：前端可据此显示「本轮走的是哪个分支」
+    route_state = final_state.get("route") or {}
+    if isinstance(route_state, dict):
+        final_stats["route"] = str(route_state.get("route") or "")
+        final_stats["route_label"] = str(route_state.get("label") or "")
+        final_stats["route_reason"] = str(route_state.get("reason") or "")
     final_stats["retries"] = 0
     yield ("stats", final_stats)
+    # 追问建议：纯规则生成，不额外调模型、不额外检索；前端做成可点击的 chips
+    if not errored:
+        quiz_card = collected.get("quiz") or {}
+        suggestions = build_suggestions(
+            question,
+            collected["sources"],
+            collected["resources"],
+            # 出题为空（相关度太低 / 没资料）时别再推「再出几道」，那只会让用户再撞一次墙
+            has_quiz=bool(quiz_card) and quiz_card.get("mode") != "empty",
+        )
+        if suggestions:
+            yield ("suggestions", suggestions)
     yield ("done", collected)
 
 
@@ -399,10 +465,11 @@ async def stream_answer(
 ):
     user_content = question
     if resource_id:
-        user_content += (
-            f"\n\n[上下文] 用户当前正在查看资源 ID={resource_id}，"
-            f"请优先围绕该资料检索并回答。"
-        )
+        # 不再只报一个 ID：把主后端里的标题/分类/简介注入本轮，模型才知道在聊哪份资料。
+        # 放线程池执行，2 秒超时不会阻塞事件循环；取不到详情时自动降级成 ID 提示。
+        from app.agent.resource_context import fetch_resource_brief, format_resource_context
+        brief = await asyncio.to_thread(fetch_resource_brief, resource_id)
+        user_content += format_resource_context(resource_id, brief)
     # 语义指令只约束本轮，不写入会话历史（历史由 checkpointer 保存）
     if command in COMMAND_HINTS:
         user_content += COMMAND_HINTS[command]
@@ -508,6 +575,10 @@ async def stream_answer(
         "reasoning_effort": reasoning_effort or "",
         "context_tokens_est": context_tokens_est,
         "memory": memory_text or "",
+        # 路由判据：快捷指令与当前浏览资料在 user_content 里会被标记切走，
+        # 这里显式带上，RouterMiddleware 才能拿到干净的原话与指令。
+        "command": command or "",
+        "resource_id": resource_id,
     }
 
     async for event in _graph_events(
@@ -521,6 +592,7 @@ async def stream_answer(
         context_tokens_est=context_tokens_est,
         summary=summary,
         compacted=compacted,
+        question=question,
     ):
         yield event
 
@@ -588,5 +660,6 @@ async def stream_resume(
         context_messages=context_messages,
         context_tokens_est=context_tokens_est,
         summary=summary,
+        question=_last_user_text(state_messages),
     ):
         yield event

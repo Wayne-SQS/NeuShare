@@ -1,7 +1,7 @@
 [
   {
     "id": 1,
-    "url": "gaoshu-shang-notes.md",
+    "url": "test-math-notes.pdf",
     "tags": [
       "考研数学",
       "期末速成"
@@ -22,7 +22,7 @@
   },
   {
     "id": 2,
-    "url": "shujujiegou-kejian.md",
+    "url": "test-dsa-notes.txt",
     "tags": [
       "专业学习",
       "408考研"
@@ -43,7 +43,7 @@
   },
   {
     "id": 3,
-    "url": "java-lab-report.md",
+    "url": "",
     "tags": [
       "专业学习",
       "后端"
@@ -54,7 +54,7 @@
     "author": "张三",
     "rating": 5,
     "source": "东北大学教务处",
-    "status": 1,
+    "status": 2,
     "likeCount": 67,
     "viewCount": 432,
     "categoryId": 4,
@@ -64,7 +64,7 @@
   },
   {
     "id": 4,
-    "url": "os-process-scheduling.md",
+    "url": "https://www.bilibili.com/video/BV1YE411D7nH",
     "tags": [
       "专业学习",
       "408考研"
@@ -85,7 +85,7 @@
   },
   {
     "id": 5,
-    "url": "cn-final-notes.md",
+    "url": "https://www.bilibili.com/video/BV1c4411d7jb",
     "tags": [
       "专业学习",
       "408考研",
@@ -107,7 +107,7 @@
   },
   {
     "id": 6,
-    "url": "db-sql-exercises.sql",
+    "url": "test-sql-exercise.sql",
     "tags": [
       "专业学习"
     ],
@@ -127,7 +127,7 @@
   },
   {
     "id": 7,
-    "url": "xianxingdaishu-notes.md",
+    "url": "https://www.bilibili.com/video/BV1ys411472E",
     "tags": [
       "考研数学"
     ],
@@ -147,7 +147,7 @@
   },
   {
     "id": 8,
-    "url": "c-student-manager.c",
+    "url": "test-student-manager.java",
     "tags": [
       "专业学习"
     ],
@@ -167,7 +167,7 @@
   },
   {
     "id": 9,
-    "url": "https://www.bilibili.com/video/BV1DtRvBpE5R",
+    "url": "https://www.bilibili.com/video/BV1ex411x7Em",
     "tags": [
       "专业学习",
       "AI/大模型"
@@ -188,7 +188,7 @@
   },
   {
     "id": 10,
-    "url": "ruanjian-requirements.md",
+    "url": "",
     "tags": [
       "专业学习"
     ],
@@ -198,7 +198,7 @@
     "author": "李老师",
     "rating": 5,
     "source": "东北大学教务处",
-    "status": 1,
+    "status": 2,
     "likeCount": 56,
     "viewCount": 412,
     "categoryId": 10,
@@ -208,7 +208,7 @@
   },
   {
     "id": 11,
-    "url": "coa-lab-report.md",
+    "url": "https://www.bilibili.com/video/BV1t4411e7LH",
     "tags": [
       "专业学习",
       "408考研"
@@ -229,7 +229,7 @@
   },
   {
     "id": 12,
-    "url": "https://www.bilibili.com/video/BV1CvhWzvE6j",
+    "url": "https://cn.vuejs.org/guide/introduction.html",
     "tags": [
       "前端"
     ],
@@ -249,7 +249,7 @@
   },
   {
     "id": 13,
-    "url": "gaoshu-xia-notes.md",
+    "url": "",
     "tags": [
       "考研数学"
     ],
@@ -259,7 +259,7 @@
     "author": "张三",
     "rating": 0.8,
     "source": "东北大学教务处",
-    "status": 0,
+    "status": 2,
     "likeCount": 8,
     "viewCount": 56,
     "categoryId": 1,
@@ -290,7 +290,7 @@
   },
   {
     "id": 16,
-    "url": "gaoshu-formulas.md",
+    "url": "",
     "tags": [
       "考研数学",
       "期末速成"
@@ -301,7 +301,7 @@
     "author": "王五",
     "rating": 5,
     "source": "GitHub",
-    "status": 1,
+    "status": 2,
     "likeCount": 142,
     "viewCount": 780,
     "categoryId": 1,
@@ -331,7 +331,7 @@
   },
   {
     "id": 18,
-    "url": "xianxingdaishu-kaoyan.md",
+    "url": "",
     "tags": [
       "考研数学"
     ],
@@ -341,7 +341,7 @@
     "author": "赵六",
     "rating": 5,
     "source": "知乎",
-    "status": 1,
+    "status": 2,
     "likeCount": 112,
     "viewCount": 623,
     "categoryId": 2,
@@ -371,7 +371,7 @@
   },
   {
     "id": 20,
-    "url": "c-primer-solutions.md",
+    "url": "",
     "tags": [
       "专业学习"
     ],
@@ -381,7 +381,7 @@
     "author": "张三",
     "rating": 5,
     "source": "GitHub",
-    "status": 1,
+    "status": 2,
     "likeCount": 98,
     "viewCount": 534,
     "categoryId": 3,
@@ -391,7 +391,7 @@
   },
   {
     "id": 21,
-    "url": "java-core-notes.md",
+    "url": "https://www.bilibili.com/video/BV17F411T7Ao",
     "tags": [
       "专业学习",
       "后端"
@@ -412,7 +412,7 @@
   },
   {
     "id": 22,
-    "url": "https://www.bilibili.com/video/BV15b4y1a7yG",
+    "url": "https://www.bilibili.com/video/BV14z4y1N7pg",
     "tags": [
       "专业学习",
       "后端"
@@ -433,7 +433,7 @@
   },
   {
     "id": 23,
-    "url": "https://www.bilibili.com/video/BV1rU4y187jp",
+    "url": "https://leetcode.cn/",
     "tags": [
       "专业学习",
       "408考研"
@@ -476,7 +476,7 @@
   },
   {
     "id": 25,
-    "url": "https://www.bilibili.com/video/BV1qG41197E4",
+    "url": "https://www.bilibili.com/video/BV1ps4y1d73V",
     "tags": [
       "专业学习",
       "408考研"
@@ -560,7 +560,7 @@
   },
   {
     "id": 29,
-    "url": "http-illustrated.md",
+    "url": "https://developer.mozilla.org/zh-CN/docs/Web/HTTP",
     "tags": [
       "专业学习",
       "408考研"
@@ -581,7 +581,7 @@
   },
   {
     "id": 30,
-    "url": "mysql-crash.md",
+    "url": "https://www.bilibili.com/video/BV12b411K7Zu",
     "tags": [
       "专业学习"
     ],
@@ -622,7 +622,7 @@
   },
   {
     "id": 32,
-    "url": "https://github.com/iluwatar/java-design-patterns",
+    "url": "https://www.bilibili.com/video/BV1G4411c7N4",
     "tags": [
       "专业学习",
       "开源"
@@ -643,7 +643,7 @@
   },
   {
     "id": 33,
-    "url": "scrum-guide.md",
+    "url": "https://www.atlassian.com/agile/scrum",
     "tags": [
       "专业学习"
     ],
@@ -683,7 +683,7 @@
   },
   {
     "id": 35,
-    "url": "https://www.bilibili.com/video/BV1xBgaeJEwN",
+    "url": "https://d2l.ai/",
     "tags": [
       "专业学习",
       "AI/大模型"
@@ -704,7 +704,7 @@
   },
   {
     "id": 36,
-    "url": "https://www.bilibili.com/video/BV1BT4y1W7Aw",
+    "url": "https://developer.mozilla.org/zh-CN/docs/Learn_web_development",
     "tags": [
       "专业学习",
       "前端"
@@ -786,7 +786,7 @@
   },
   {
     "id": 40,
-    "url": "clrs-notes.md",
+    "url": "https://www.hello-algo.com/",
     "tags": [
       "专业学习",
       "408考研"
@@ -869,7 +869,7 @@
   },
   {
     "id": 44,
-    "url": "neu-courses-guide.md",
+    "url": "",
     "tags": [
       "校内",
       "开源"
@@ -880,7 +880,7 @@
     "author": "张三",
     "rating": 5,
     "source": "GitHub",
-    "status": 1,
+    "status": 2,
     "likeCount": 890,
     "viewCount": 4500,
     "categoryId": 10,
@@ -890,7 +890,7 @@
   },
   {
     "id": 45,
-    "url": "https://www.bilibili.com/video/BV1LM41177Pz",
+    "url": "",
     "tags": [
       "专业学习",
       "408考研"
@@ -901,7 +901,7 @@
     "author": "赵六",
     "rating": 5,
     "source": "水木观畴计算机考研",
-    "status": 1,
+    "status": 2,
     "likeCount": 678,
     "viewCount": 3400,
     "categoryId": 5,
@@ -1055,7 +1055,7 @@
   },
   {
     "id": 53,
-    "url": "https://www.bilibili.com/video/BV19a8DztE1M",
+    "url": "https://www.bilibili.com/video/BV1d7wAzsE8V",
     "tags": [
       "网课",
       "视频教程"
@@ -1118,7 +1118,7 @@
   },
   {
     "id": 56,
-    "url": "https://www.bilibili.com/video/BV1dr4y1n7vA",
+    "url": "https://www.bilibili.com/video/BV1os411h77o",
     "tags": [
       "考研数学",
       "期末速成"
@@ -1159,7 +1159,7 @@
   },
   {
     "id": 58,
-    "url": "https://www.bilibili.com/video/BV17s411N78s",
+    "url": "",
     "tags": [
       "专业学习",
       "408考研"
@@ -1170,7 +1170,7 @@
     "author": "王老师",
     "rating": 0,
     "source": "鱼C-小甲鱼",
-    "status": 1,
+    "status": 2,
     "likeCount": 0,
     "viewCount": 0,
     "categoryId": 3,
@@ -1200,7 +1200,7 @@
   },
   {
     "id": 60,
-    "url": "https://www.bilibili.com/video/BV1Kb411W75J",
+    "url": "https://www.bilibili.com/video/BV17F411T7Ao",
     "tags": [
       "专业学习",
       "AI/大模型"
@@ -1262,7 +1262,7 @@
   },
   {
     "id": 63,
-    "url": "https://www.bilibili.com/video/BV1JW411i731",
+    "url": "https://www.bilibili.com/video/BV1nJ411V7bd",
     "tags": [
       "考研数学",
       "期末速成"
@@ -1491,7 +1491,7 @@
   },
   {
     "id": 74,
-    "url": "https://www.bilibili.com/video/BV1Vy4y1z7EX",
+    "url": "https://www.bilibili.com/video/BV12b411K7Zu",
     "tags": [
       "网课",
       "视频教程"
@@ -1596,7 +1596,7 @@
   },
   {
     "id": 80,
-    "url": "https://www.bilibili.com/video/BV1xs411Q799",
+    "url": "https://www.bilibili.com/video/BV1ex411x7Em",
     "tags": [
       "网课",
       "视频教程"
@@ -1659,7 +1659,7 @@
   },
   {
     "id": 83,
-    "url": "https://www.bilibili.com/video/BV1Zp4y1S7of",
+    "url": "https://cn.vuejs.org/guide/introduction.html",
     "tags": [
       "网课",
       "视频教程"
@@ -1680,7 +1680,7 @@
   },
   {
     "id": 84,
-    "url": "https://www.bilibili.com/video/BV14J4114768",
+    "url": "https://developer.mozilla.org/zh-CN/docs/Learn_web_development",
     "tags": [
       "网课",
       "视频教程"
@@ -1932,7 +1932,7 @@
   },
   {
     "id": 96,
-    "url": "https://github.com/github/github-mcp",
+    "url": "https://github.com/github/github-mcp-server",
     "tags": [
       "AI工具",
       "开源"
@@ -1953,7 +1953,7 @@
   },
   {
     "id": 97,
-    "url": "https://github.com/playwright/mcp",
+    "url": "https://github.com/microsoft/playwright-mcp",
     "tags": [
       "AI工具",
       "开源"

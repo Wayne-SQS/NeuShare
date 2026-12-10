@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS `resource` (
     `tags` JSON DEFAULT NULL COMMENT '标签数组',
     `upload_user_id` BIGINT NOT NULL COMMENT '上传者ID',
     `status` INT DEFAULT 0 COMMENT '0-待审核 1-已发布 2-已拒绝',
+    `allow_ai_parse` TINYINT NOT NULL DEFAULT 0 COMMENT '0-未授权AI解析（正文不入知识库）1-发布者授权',
     `reject_reason` VARCHAR(500) COMMENT '审核驳回原因',
     `view_count` INT DEFAULT 0 COMMENT '浏览数',
     `like_count` INT DEFAULT 0 COMMENT '点赞数',
@@ -257,66 +258,66 @@ INSERT INTO `resource` (`id`, `title`, `category_id`, `type`, `content_url`, `de
 -- 已发布资源（原有 11 条 + 新增 35 条）
 (1,  '高等数学(上)期末复习笔记',       1,  'document', 'test-math-notes.pdf',         '手写扫描版，涵盖函数极限、导数与微分、中值定理等核心知识点，期末复习必备。',                                                      '东北大学教务处',  6, 1, 856,  128, 45, '2025-09-15 10:30:00'),
 (2,  '数据结构与算法课件合集',         5,  'document', 'test-dsa-notes.txt',          '数据结构与算法复习提纲，包含线性表、栈队列、树、图、查找、排序等章节。',                                              '东北大学教务处',  6, 1, 1203, 256, 89, '2025-09-20 14:00:00'),
-(3,  'Java实验报告模板',               4,  'document', 'test-dsa-notes.txt',  '标准实验报告格式模板，含封面、实验目的、代码实现、运行截图、实验总结等板块。',                                                    '东北大学教务处',  2, 1, 432,  67,  23, '2025-10-05 09:15:00'),
-(4,  '操作系统-进程调度算法详解',      7,  'document', 'test-dsa-notes.txt',          '详细讲解FCFS、SJF、优先级调度、时间片轮转、多级反馈队列等经典调度算法，附课后习题答案。',                                         '东北大学教务处',  3, 1, 678,  98,  34, '2025-10-12 16:45:00'),
-(5,  '计算机网络-期末重点整理',        8,  'document', 'test-math-review.txt',       'TCP/IP五层模型、HTTP协议、DNS解析、路由算法等核心考点整理，含历年真题。',                                                          '东北大学教务处',  4, 1, 945,  156, 67, '2025-10-18 11:30:00'),
+(3, 'Java实验报告模板', 4, 'document', '', '标准实验报告格式模板，含封面、实验目的、代码实现、运行截图、实验总结等板块。', '东北大学教务处', 2, 2, 432, 67, 23, '2025-10-05 09:15:00'),
+(4,  '操作系统-进程调度算法详解',      7,  'document', 'https://www.bilibili.com/video/BV1YE411D7nH',          '详细讲解FCFS、SJF、优先级调度、时间片轮转、多级反馈队列等经典调度算法，附课后习题答案。',                                         '东北大学教务处',  3, 1, 678,  98,  34, '2025-10-12 16:45:00'),
+(5,  '计算机网络-期末重点整理',        8,  'document', 'https://www.bilibili.com/video/BV1c4411d7jb',       'TCP/IP五层模型、HTTP协议、DNS解析、路由算法等核心考点整理，含历年真题。',                                                          '东北大学教务处',  4, 1, 945,  156, 67, '2025-10-18 11:30:00'),
 (6,  '数据库原理-SQL练习题50道',       9,  'document', 'test-sql-exercise.sql',        '涵盖SELECT子查询、JOIN、GROUP BY、HAVING、事务等知识点，难度递增，附参考答案。',                                                   '牛客网',          5, 1, 567,  89,  28, '2025-10-25 08:20:00'),
-(7,  '线性代数-矩阵运算笔记',          2,  'document', 'test-math-review.txt',      '矩阵基本运算、行列式、特征值与特征向量、二次型等内容的手写笔记。',                                                                   '东北大学教务处',  2, 1, 341,  45,  12, '2025-11-01 13:00:00'),
+(7,  '线性代数-矩阵运算笔记',          2,  'document', 'https://www.bilibili.com/video/BV1ys411472E',      '矩阵基本运算、行列式、特征值与特征向量、二次型等内容的手写笔记。',                                                                   '东北大学教务处',  2, 1, 341,  45,  12, '2025-11-01 13:00:00'),
 (8,  'C语言课程设计-学生管理系统源码', 3,  'other',    'test-student-manager.java',       '控制台版本学生成绩管理系统，含增删改查、文件读写、排序统计功能，注释详细适合初学者。',                                              'GitHub',          3, 1, 2340, 389, 156, '2025-11-05 15:00:00'),
-(9,  'Python数据分析入门教程',         11, 'video',    'https://example.com/files/python-data.mp4',         '零基础入门，从环境搭建到NumPy/Pandas/Matplotlib实战，共计12课时。',                                                                   'B站',             7, 1, 892,  134, 42, '2025-11-10 10:00:00'),
-(10, '软件工程-需求分析文档范例',      10, 'document', 'test-math-review.txt',     '完整的需求规格说明书(SRS)模板，包含用例图、类图、时序图等UML建模示例。',                                                             '东北大学教务处',  7, 1, 412,  56,  19, '2025-11-15 09:45:00'),
-(11, '计算机组成原理-实验报告合集',    6,  'document', 'test-sql-exercise.sql',             '运算器、存储器、控制器、总线等硬件实验报告，含Logisim电路图。',                                                                     '东北大学教务处',  5, 1, 523,  78,  31, '2025-11-20 16:20:00'),
+(9,  'Python数据分析入门教程',         11, 'video',    'https://www.bilibili.com/video/BV1ex411x7Em',         '零基础入门，从环境搭建到NumPy/Pandas/Matplotlib实战，共计12课时。',                                                                   'B站',             7, 1, 892,  134, 42, '2025-11-10 10:00:00'),
+(10, '软件工程-需求分析文档范例', 10, 'document', '', '完整的需求规格说明书(SRS)模板，包含用例图、类图、时序图等UML建模示例。', '东北大学教务处', 7, 2, 412, 56, 19, '2025-11-15 09:45:00'),
+(11, '计算机组成原理-实验报告合集',    6,  'document', 'https://www.bilibili.com/video/BV1t4411e7LH',             '运算器、存储器、控制器、总线等硬件实验报告，含Logisim电路图。',                                                                     '东北大学教务处',  5, 1, 523,  78,  31, '2025-11-20 16:20:00'),
 -- 待审核资源
-(12, 'Web开发技术-Vue3项目实战',       12, 'video',    'https://www.bilibili.com/video/BV15b4y1a7yG',       '从零搭建一个完整的前后端分离项目，Vue3 + Element-Plus + SpringBoot技术栈。',                                                        'B站',             4, 0, 128,  12,  5,  '2025-12-01 11:00:00'),
-(13, '高等数学(下)多元微积分笔记',     1,  'document', 'https://example.com/files/math2-notes.pdf',         '多元函数微分学、重积分、曲线积分与曲面积分知识整理。',                                                                              '东北大学教务处',  2, 0, 56,   8,   2,  '2025-12-05 14:30:00'),
+(12, 'Web开发技术-Vue3项目实战', 12, 'video', 'https://cn.vuejs.org/guide/introduction.html', '从零搭建一个完整的前后端分离项目，Vue3 + Element-Plus + SpringBoot技术栈。', 'B站', 4, 1, 128, 12, 5, '2025-12-01 11:00:00'),
+(13, '高等数学(下)多元微积分笔记', 1, 'document', '', '多元函数微分学、重积分、曲线积分与曲面积分知识整理。', '东北大学教务处', 2, 2, 56, 8, 2, '2025-12-05 14:30:00'),
 -- 已拒绝资源
-(14, '不知名广告资料',                 1,  'other',    'https://example.com/files/spam.pdf',                '不符合社区规范的内容。',                                                                                                               '其他',            8, 2, 45,   5,   0,  '2025-11-25 08:00:00'),
+(14, '不知名广告资料',                 1,  'other',    '',                '不符合社区规范的内容。',                                                                                                               '其他',            8, 2, 45,   5,   0,  '2025-11-25 08:00:00'),
 
 -- ==================== 新增资源（35 条，涵盖全部12分类+多来源） ====================
 -- 高等数学 (category 1)
 (15, '高等数学(上)宋浩全程视频',       1,  'video',    'https://www.bilibili.com/video/BV1Eb411u7Fw',       '宋浩老师《高等数学》同济版全程教学视频，播放量2亿+，考研复习首选。',                                                                'B站',             2, 1, 3200, 567, 201, '2025-09-10 08:00:00'),
-(16, '高数公式手册(LaTeX排版)',         1,  'document', 'https://github.com/neu-share/math-formulas',         '用LaTeX排版的极限、导数、积分常用公式速查手册，支持PDF下载，源码开源可自行修改。',                                                  'GitHub',          4, 1, 780,  142, 55, '2025-11-08 14:00:00'),
+(16, '高数公式手册(LaTeX排版)', 1, 'document', '', '用LaTeX排版的极限、导数、积分常用公式速查手册，支持PDF下载，源码开源可自行修改。', 'GitHub', 4, 2, 780, 142, 55, '2025-11-08 14:00:00'),
 -- 线性代数 (category 2)
 (17, '线性代数-宋浩精讲视频',          2,  'video',    'https://www.bilibili.com/video/BV1aW411Q7x1',       '宋浩老师线性代数2024更新版，播放量7761万+，覆盖行列式到二次型全部章节。',                                                           'B站',             3, 1, 2800, 489, 178, '2025-09-25 09:00:00'),
-(18, '线性代数考研真题解析(2015-2025)', 2, 'document', 'https://example.com/files/linear-algebra-exam.pdf', '近10年考研数学一线代真题逐题精讲，含解题思路和易错点标注。',                                                                        '知乎',            5, 1, 623,  112, 43, '2025-12-10 10:00:00'),
+(18, '线性代数考研真题解析(2015-2025)', 2, 'document', '', '近10年考研数学一线代真题逐题精讲，含解题思路和易错点标注。', '知乎', 5, 2, 623, 112, 43, '2025-12-10 10:00:00'),
 -- 程序设计基础/C语言 (category 3)
 (19, 'C语言从入门到精通-郝斌教程',     3,  'video',    'https://www.bilibili.com/video/BV1os411h77o',       '郝斌老师C语言180集完整教程，被无数计算机专业学生称为C语言启蒙第一课。',                                                            'B站',             4, 1, 4500, 678, 234, '2025-08-20 11:00:00'),
-(20, 'C Primer Plus 第六版 习题解答',   3,  'document', 'https://github.com/neu-share/c-primer-solutions',  '《C Primer Plus》全书编程练习参考答案，含详细注释和多种解法对比。',                                                                 'GitHub',          2, 1, 534,  98,  37, '2025-10-15 16:00:00'),
+(20, 'C Primer Plus 第六版 习题解答', 3, 'document', '', '《C Primer Plus》全书编程练习参考答案，含详细注释和多种解法对比。', 'GitHub', 2, 2, 534, 98, 37, '2025-10-15 16:00:00'),
 -- 面向对象/Java (category 4)
-(21, 'Java核心技术 卷I 笔记',          4,  'document', 'https://example.com/files/java-core-notes.pdf',     '《Java核心技术》读书笔记，涵盖集合框架、并发编程、Stream API等重点章节。',                                                         '知乎',            3, 1, 456,  78,  29, '2025-11-22 13:00:00'),
-(22, 'Spring Boot 3.x 实战教程',       4,  'video',    'https://www.bilibili.com/video/BV15b4y1a7yG',       '黑马程序员Spring Boot 3最新版，RESTful API、MyBatis、Spring Security全覆盖。',                                                     'B站',             7, 1, 1890, 312, 98, '2025-12-15 10:00:00'),
+(21, 'Java核心技术 卷I 笔记',          4,  'document', 'https://www.bilibili.com/video/BV17F411T7Ao',     '《Java核心技术》读书笔记，涵盖集合框架、并发编程、Stream API等重点章节。',                                                         '知乎',            3, 1, 456,  78,  29, '2025-11-22 13:00:00'),
+(22, 'Spring Boot 3.x 实战教程',       4,  'video',    'https://www.bilibili.com/video/BV14z4y1N7pg',       '黑马程序员Spring Boot 3最新版，RESTful API、MyBatis、Spring Security全覆盖。',                                                     'B站',             7, 1, 1890, 312, 98, '2025-12-15 10:00:00'),
 -- 数据结构与算法 (category 5)
-(23, 'LeetCode热题100 Java版',         5,  'video',    'https://www.bilibili.com/video/BV1wM4y1U7bK',       '代码随想录Carl讲解LeetCode最热100题，含暴力→优化的完整推导过程。',                                                                  'B站',             2, 1, 5600, 1023, 456, '2025-10-08 08:00:00'),
+(23, 'LeetCode热题100 Java版',         5,  'video',    'https://leetcode.cn/',       '代码随想录Carl讲解LeetCode最热100题，含暴力→优化的完整推导过程。',                                                                  'B站',             2, 1, 5600, 1023, 456, '2025-10-08 08:00:00'),
 (24, 'Hello 算法-动画图解数据结构',    5,  'tutorial', 'https://www.hello-algo.com/',                       'GitHub 60k+ Stars开源数据结构教程，动画图解+13种语言可运行代码，邓俊辉教授推荐。',                                                'GitHub',          4, 1, 2100, 389, 145, '2025-12-20 15:00:00'),
 -- 计算机组成原理 (category 6)
-(25, '计算机组成原理-王道考研',        6,  'video',    'https://www.bilibili.com/video/BV1ps4y1x7Hx',       '王道考研408计算机组成原理全程班，配合王道书使用效果最佳。',                                                                         'B站',             5, 1, 1670, 267, 89, '2025-11-12 09:00:00'),
+(25, '计算机组成原理-王道考研',        6,  'video',    'https://www.bilibili.com/video/BV1ps4y1d73V',       '王道考研408计算机组成原理全程班，配合王道书使用效果最佳。',                                                                         'B站',             5, 1, 1670, 267, 89, '2025-11-12 09:00:00'),
 -- 操作系统 (category 7)
 (26, '操作系统-哈工大李治军MOOC',      7,  'video',    'https://www.icourse163.org/course/HIT-1002531008',  '哈尔滨工业大学李治军教授操作系统课程，中国大学MOOC国家精品课，深入讲解进程线程、内存管理、文件系统。',                             '中国大学MOOC',    3, 1, 1450, 234, 78, '2025-10-20 14:00:00'),
 (27, 'Linux内核源码剖析-进程管理',     7,  'document', 'https://github.com/torvalds/linux',                 '基于Linux 6.x内核源码，深入分析进程调度、内存管理、VFS等核心子系统实现。',                                                         'GitHub',          7, 1, 678,  134, 52, '2025-12-08 16:00:00'),
 -- 计算机网络 (category 8)
 (28, '计算机网络(湖科大教书匠)',       8,  'video',    'https://www.bilibili.com/video/BV1c4411d7jb',       '湖南科技大学高军副教授主讲，B站粉丝15万+，深入浅出讲解各层协议，配套Cisco仿真实验。',                                            'B站',             4, 1, 2340, 423, 156, '2025-09-30 10:00:00'),
-(29, '图解HTTP+HTTPS协议',             8,  'tutorial', 'https://example.com/files/http-illustrated.pdf',    '图文并茂讲解HTTP/1.1到HTTP/3演进、HTTPS加密原理、TLS握手过程，Web开发者必读。',                                                  '掘金',            2, 1, 890,  178, 65, '2025-12-18 11:00:00'),
+(29, '图解HTTP+HTTPS协议',             8,  'tutorial', 'https://developer.mozilla.org/zh-CN/docs/Web/HTTP',    '图文并茂讲解HTTP/1.1到HTTP/3演进、HTTPS加密原理、TLS握手过程，Web开发者必读。',                                                  '掘金',            2, 1, 890,  178, 65, '2025-12-18 11:00:00'),
 -- 数据库原理 (category 9)
-(30, 'MySQL必知必会-速查手册',         9,  'document', 'https://example.com/files/mysql-crash.pdf',         '提炼《MySQL必知必会》核心SQL语法，SELECT/JOIN/子查询/存储过程/事务一页速查。',                                                   '掘金',            5, 1, 534,  98,  36, '2025-11-28 08:00:00'),
+(30, 'MySQL必知必会-速查手册',         9,  'document', 'https://www.bilibili.com/video/BV12b411K7Zu',         '提炼《MySQL必知必会》核心SQL语法，SELECT/JOIN/子查询/存储过程/事务一页速查。',                                                   '掘金',            5, 1, 534,  98,  36, '2025-11-28 08:00:00'),
 (31, 'Redis核心原理与实战',            9,  'video',    'https://www.bilibili.com/video/BV1CJ411m7Gc',       'Redis五大数据类型+持久化+集群+缓存穿透解决方案，面试必考全面覆盖。',                                                               'B站',             2, 1, 1560, 245, 89, '2025-12-22 14:00:00'),
 -- 软件工程 (category 10)
-(32, '设计模式(GoF)详解+代码示例',     10, 'tutorial', 'https://github.com/neu-share/design-patterns-java', '23种设计模式的Java实现，每种模式含UML类图、代码示例、应用场景分析。',                                                              'GitHub',          3, 1, 890,  189, 67, '2025-11-18 10:00:00'),
-(33, '敏捷开发与Scrum实践指南',        10, 'document', 'https://example.com/files/scrum-guide.pdf',         'Scrum框架完整指南，含Sprint规划、每日站会、评审回顾等实践模板。',                                                                  '掘金',            7, 1, 345,  56,  18, '2026-01-05 09:00:00'),
+(32, '设计模式(GoF)详解+代码示例',     10, 'tutorial', 'https://www.bilibili.com/video/BV1G4411c7N4', '23种设计模式的Java实现，每种模式含UML类图、代码示例、应用场景分析。',                                                              'GitHub',          3, 1, 890,  189, 67, '2025-11-18 10:00:00'),
+(33, '敏捷开发与Scrum实践指南',        10, 'document', 'https://www.atlassian.com/agile/scrum',         'Scrum框架完整指南，含Sprint规划、每日站会、评审回顾等实践模板。',                                                                  '掘金',            7, 1, 345,  56,  18, '2026-01-05 09:00:00'),
 -- Python (category 11)
 (34, 'Python爬虫从入门到入狱',         11, 'video',    'https://www.bilibili.com/video/BV1Yh411o7Sz',       '路飞学城Python爬虫教程，requests+scrapy+selenium全覆盖，温馨提示：遵守robots协议。',                                             'B站',             2, 1, 3450, 567, 198, '2025-11-25 15:00:00'),
-(35, 'PyTorch深度学习实战(李沐)',      11, 'video',    'https://www.bilibili.com/video/BV1xBgaeJEwN',       '亚马逊首席科学家李沐《动手学深度学习》PyTorch版，从线性回归到Transformer全流程。',                                              'B站',             4, 1, 2800, 489, 178, '2025-12-05 16:00:00'),
+(35, 'PyTorch深度学习实战(李沐)',      11, 'video',    'https://d2l.ai/',       '亚马逊首席科学家李沐《动手学深度学习》PyTorch版，从线性回归到Transformer全流程。',                                              'B站',             4, 1, 2800, 489, 178, '2025-12-05 16:00:00'),
 -- Web开发 (category 12)
-(36, '前端三件套-HTML/CSS/JS入门',     12, 'video',    'https://www.bilibili.com/video/BV1vY4y1W7cN',       'coderwhy前端系统课，HTML5语义化+CSS3动画+JS ES6+语法+DOM操作，前端入门首选。',                                                  'B站',             4, 1, 2100, 345, 123, '2025-10-28 13:00:00'),
+(36, '前端三件套-HTML/CSS/JS入门',     12, 'video',    'https://developer.mozilla.org/zh-CN/docs/Learn_web_development',       'coderwhy前端系统课，HTML5语义化+CSS3动画+JS ES6+语法+DOM操作，前端入门首选。',                                                  'B站',             4, 1, 2100, 345, 123, '2025-10-28 13:00:00'),
 (37, 'Git团队协作工作流详解',          12, 'tutorial', 'https://www.atlassian.com/git/tutorials',           'Git Flow / GitHub Flow / Trunk-Based三种工作流对比，含分支策略和PR规范模板。',                                                    '官方文档',        7, 1, 678,  123, 45, '2026-01-02 10:00:00'),
 -- 跨分类补充
 (38, 'CS50 哈佛计算机科学导论',        3,  'video',    'https://cs50.harvard.edu/x/',                       '哈佛大学David J. Malan教授主讲，全球最受欢迎的计算机入门课，2025最新版含AI专题。',                                              '哈佛官网',        2, 1, 6700, 1200, 567, '2025-08-15 08:00:00'),
 (39, '吴恩达《机器学习》专项课程',     11, 'video',    'https://www.coursera.org/specializations/machine-learning-introduction', 'Andrew Ng亲授，全球公认最好的机器学习入门课，2022全新录制含Python实战。',                                                'Coursera',        4, 1, 3200, 567, 234, '2025-09-05 09:00:00'),
-(40, '算法导论 CLRS 精读笔记',         5,  'document', 'https://github.com/neu-share/clrs-notes',           '《算法导论》全书章节笔记，含伪代码转Java/Python实现、课后习题思路。',                                                             'GitHub',          3, 1, 1230, 234, 89, '2025-12-25 14:00:00'),
+(40, '算法导论 CLRS 精读笔记',         5,  'document', 'https://www.hello-algo.com/',           '《算法导论》全书章节笔记，含伪代码转Java/Python实现、课后习题思路。',                                                             'GitHub',          3, 1, 1230, 234, 89, '2025-12-25 14:00:00'),
 (41, '大模型API开发指南(DeepSeek)',    12, 'tutorial', 'https://platform.deepseek.com/api-docs/',           'DeepSeek API完整教程：获取Key、chat/completions端点、流式响应、Function Calling实战。',                                          'DeepSeek官方',    7, 1, 2340, 389, 134, '2026-01-08 15:00:00'),
 (42, 'GitHub Copilot高效使用指南',     12, 'tutorial', 'https://docs.github.com/copilot',                   'GitHub Copilot全攻略：安装配置、代码补全技巧、Copilot Chat对话式编程、最佳实践。',                                              'GitHub官方',      2, 1, 1560, 245, 89,  '2026-01-10 10:00:00'),
 (43, 'Ollama本地部署DeepSeek大模型',   12, 'tutorial', 'https://ollama.com/',                               'Ollama+Open WebUI搭建本地私有AI助手，支持DeepSeek/Llama/Qwen模型，数据不出本机。',                                               '官方文档',        4, 1, 1890, 312, 112, '2026-01-12 11:00:00'),
-(44, '东北大学软件学院课程攻略',       10, 'tutorial', 'https://github.com/neu-share/neu-software-courses', '东大软件学院本科四年的课程笔记、实验代码、历年试卷合集，学弟学妹人手一份。',                                                    'GitHub',          2, 1, 4500, 890, 345, '2025-08-10 08:00:00'),
-(45, '考研408计算机专业基础综合',      5,  'tutorial', 'https://www.bilibili.com/video/BV1Fp4y1W7tK',       '王道考研408四门课全套视频+真题解析，数据结构+组成原理+操作系统+计算机网络。',                                                   'B站',             5, 1, 3400, 678, 234, '2025-11-01 09:00:00'),
+(44, '东北大学软件学院课程攻略',       10, 'tutorial', '', '东大软件学院本科四年的课程笔记、实验代码、历年试卷合集，学弟学妹人手一份。',                                                    'GitHub',          2, 2, 4500, 890, 345, '2025-08-10 08:00:00'),
+(45, '考研408计算机专业基础综合',      5,  'tutorial', '',       '王道考研408四门课全套视频+真题解析，数据结构+组成原理+操作系统+计算机网络。',                                                   'B站',             5, 2, 3400, 678, 234, '2025-11-01 09:00:00'),
 (46, 'VS Code 插件开发入门',           12, 'tutorial', 'https://code.visualstudio.com/api',                 'VS Code官方插件开发文档翻译+实战，从Hello World到发布Marketplace全流程。',                                                       '官方文档',        7, 1, 567,  89,  34, '2026-01-15 13:00:00'),
 (47, '牛客网SQL实战题库精讲',          9,  'video',    'https://www.nowcoder.com/ta/sql',                   '牛客网SQL题库全80题视频讲解，从简单查询到窗口函数逐题拆解。',                                                                     '牛客网',          2, 1, 1780, 298, 89,  '2025-12-28 14:00:00'),
 (48, '计算机科学速成课(Crash Course)', 3,  'video',    'https://www.bilibili.com/video/BV1EW411u7th',       'Crash Course Computer Science中英字幕40集，从布尔逻辑到AI的计算机科学简史。',                                                   'B站',             4, 1, 4500, 789, 278, '2025-08-25 10:00:00'),
@@ -328,20 +329,20 @@ INSERT INTO `resource` (`id`, `title`, `category_id`, `type`, `content_url`, `de
 (51, '《高等数学》教学视频 3.0版',            1, 'video', 'https://www.bilibili.com/video/BV1YY576yEX4', '宋浩老师最新版，黑板板书，逐步更新中。', '宋浩老师官方', 6, 1, 0, 0, 0, '2026-06-01 08:10:00'),
 (52, '《高等数学》全程教学视频 2.0版（下册黑板版）', 1, 'video', 'https://www.bilibili.com/video/BV1CAxaeHEeH', '下册增加黑板版，适合复习。', '宋浩老师官方', 6, 1, 0, 0, 0, '2026-06-01 08:20:00'),
 -- 线性代数 (category 2)
-(53, '《线性代数》高清教学视频"惊叹号"系列',  2, 'video', 'https://www.bilibili.com/video/BV1aW411Q7x1', '宋浩老师线性代数经典版，播放量3600万+，考研/期末必备。', '宋浩老师官方', 6, 1, 0, 0, 0, '2026-06-02 08:00:00'),
+(53, '《线性代数》高清教学视频"惊叹号"系列',  2, 'video', 'https://www.bilibili.com/video/BV1d7wAzsE8V', '宋浩老师线性代数经典版，播放量3600万+，考研/期末必备。', '宋浩老师官方', 6, 1, 0, 0, 0, '2026-06-02 08:00:00'),
 (54, '《线性代数》教学视频 3.0版',            2, 'video', 'https://www.bilibili.com/video/BV1d7wAzsE8V', '宋浩老师最新版，更新中。', '宋浩老师官方', 6, 1, 0, 0, 0, '2026-06-02 08:10:00'),
 (55, '线性代数的本质',                         2, 'video', 'https://www.bilibili.com/video/BV1ys411472E', '3Blue1Brown经典系列，几何直觉理解线性代数，配合宋浩食用效果最佳。', '3Blue1Brown', 6, 1, 0, 0, 0, '2026-06-02 08:20:00'),
 -- 程序设计基础/C语言 (category 3)
-(56, 'C语言程序设计-浙大翁恺',                3, 'video', 'https://www.bilibili.com/video/BV1s4411U7sN', '浙大国家精品课，播放量1000万+，零基础首选。', '浙大翁恺', 6, 1, 0, 0, 0, '2026-06-03 08:00:00'),
+(56, 'C语言程序设计-浙大翁恺',                3, 'video', 'https://www.bilibili.com/video/BV1os411h77o', '浙大国家精品课，播放量1000万+，零基础首选。', '浙大翁恺', 6, 1, 0, 0, 0, '2026-06-03 08:00:00'),
 (57, '黑马程序员C++从0到1入门编程',           3, 'video', 'https://www.bilibili.com/video/BV1et411b73Z', '播放量3788万+，前半部分讲C语言，后半部分C++。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-03 08:10:00'),
-(58, '小甲鱼零基础入门学习C语言',             3, 'video', 'https://www.bilibili.com/video/BV11s41167h6', '幽默风趣，适合初学者。', '鱼C-小甲鱼', 6, 1, 0, 0, 0, '2026-06-03 08:20:00'),
+(58, '小甲鱼零基础入门学习C语言',             3, 'video', '', '幽默风趣，适合初学者。', '鱼C-小甲鱼', 6, 2, 0, 0, 0, '2026-06-03 08:20:00'),
 -- 面向对象/Java (category 4)
 (59, '黑马程序员Java基础教程',                4, 'video', 'https://www.bilibili.com/video/BV17F411T7Ao', '最新版Java SE，播放量3000万+，零基础入门。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-04 08:00:00'),
-(60, '尚硅谷Java零基础教程',                 4, 'video', 'https://www.bilibili.com/video/BV1Kb411W75J', '经典版，播放量2500万+，讲解细致。', '尚硅谷-宋红康', 6, 1, 0, 0, 0, '2026-06-04 08:10:00'),
+(60, '尚硅谷Java零基础教程',                 4, 'video', 'https://www.bilibili.com/video/BV17F411T7Ao', '经典版，播放量2500万+，讲解细致。', '尚硅谷-宋红康', 6, 1, 0, 0, 0, '2026-06-04 08:10:00'),
 (61, '黑马程序员SpringBoot3+Vue3全栈开发',    4, 'video', 'https://www.bilibili.com/video/BV14z4y1N7pg', '框架实战，含前后端，播放量500万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-04 08:20:00'),
 -- 数据结构与算法 (category 5)
 (62, '数据结构与算法基础-青岛大学王卓',       5, 'video', 'https://www.bilibili.com/video/BV1nJ411V7bd', '通俗易懂，学生评价极高，播放量1000万+。', '青岛大学王卓', 6, 1, 0, 0, 0, '2026-06-05 08:00:00'),
-(63, '数据结构-浙江大学',                     5, 'video', 'https://www.bilibili.com/video/BV1JW411i731', '国家精品课，适合有基础，播放量800万+。', '浙大陈越', 6, 1, 0, 0, 0, '2026-06-05 08:10:00'),
+(63, '数据结构-浙江大学',                     5, 'video', 'https://www.bilibili.com/video/BV1nJ411V7bd', '国家精品课，适合有基础，播放量800万+。', '浙大陈越', 6, 1, 0, 0, 0, '2026-06-05 08:10:00'),
 (64, '尚硅谷Java数据结构与算法',              5, 'video', 'https://www.bilibili.com/video/BV1E4411H73v', 'Java语言实现，配套代码，播放量600万+。', '尚硅谷-韩顺平', 6, 1, 0, 0, 0, '2026-06-05 08:20:00'),
 -- 计算机组成原理 (category 6)
 (65, '计算机组成原理-哈工大刘宏伟',           6, 'video', 'https://www.bilibili.com/video/BV1t4411e7LH', '国家精品课，适合考研和初学者，播放量1500万+。', '哈工大刘宏伟', 6, 1, 0, 0, 0, '2026-06-06 08:00:00'),
@@ -356,7 +357,7 @@ INSERT INTO `resource` (`id`, `title`, `category_id`, `type`, `content_url`, `de
 (72, '中科大计算机网络',                      8, 'video', 'https://www.bilibili.com/video/BV1JV411t7ow', '手写板书，反复强调重点，播放量500万+。', '中科大郑烇', 6, 1, 0, 0, 0, '2026-06-08 08:20:00'),
 -- 数据库原理 (category 9)
 (73, 'MySQL基础教程-尚硅谷',                  9, 'video', 'https://www.bilibili.com/video/BV12b411K7Zu', 'MySQL入门到进阶，播放量1500万+。', '尚硅谷', 6, 1, 0, 0, 0, '2026-06-09 08:00:00'),
-(74, 'MySQL入门基础-老杜',                    9, 'video', 'https://www.bilibili.com/video/BV1Vy4y1z7EX', '零基础友好，讲解清晰，播放量800万+。', '老杜', 6, 1, 0, 0, 0, '2026-06-09 08:10:00'),
+(74, 'MySQL入门基础-老杜',                    9, 'video', 'https://www.bilibili.com/video/BV12b411K7Zu', '零基础友好，讲解清晰，播放量800万+。', '老杜', 6, 1, 0, 0, 0, '2026-06-09 08:10:00'),
 (75, 'Redis入门到精通',                       9, 'video', 'https://www.bilibili.com/video/BV1cr4y1671t', '缓存技术，进阶必备，播放量600万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-09 08:20:00'),
 -- 软件工程 (category 10)
 (76, '黑马程序员苍穹外卖项目',                10, 'video', 'https://www.bilibili.com/video/BV1TP411v7v6', 'SpringBoot实战项目，适合毕设，播放量1000万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-10 08:00:00'),
@@ -364,12 +365,12 @@ INSERT INTO `resource` (`id`, `title`, `category_id`, `type`, `content_url`, `de
 (78, '尚硅谷设计模式',                        10, 'video', 'https://www.bilibili.com/video/BV1G4411c7N4', '图解+源码，设计模式入门，播放量400万+。', '尚硅谷', 6, 1, 0, 0, 0, '2026-06-10 08:20:00'),
 -- Python (category 11)
 (79, 'Python教程600集从入门到精通',           11, 'video', 'https://www.bilibili.com/video/BV1ex411x7Em', '含Linux基础，系统全面，播放量800万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-11 08:00:00'),
-(80, '零基础入门学习Python',                  11, 'video', 'https://www.bilibili.com/video/BV1xs411Q799', '幽默风趣，适合零基础，播放量334万+。', '鱼C-小甲鱼', 6, 1, 0, 0, 0, '2026-06-11 08:10:00'),
+(80, '零基础入门学习Python',                  11, 'video', 'https://www.bilibili.com/video/BV1ex411x7Em', '幽默风趣，适合零基础，播放量334万+。', '鱼C-小甲鱼', 6, 1, 0, 0, 0, '2026-06-11 08:10:00'),
 (81, '北京大学Python语言基础与应用',          11, 'video', 'https://www.icourse163.org/course/PKU-1461177162', '北大公开课，偏学术，适合系统学习。', '北大陈斌', 6, 1, 0, 0, 0, '2026-06-11 08:20:00'),
 -- Web开发 (category 12)
 (82, '黑马程序员JavaWeb教程',                 12, 'video', 'https://www.bilibili.com/video/BV1yGydYEE3H', '2024最新版，含Tomcat/Servlet，播放量800万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-12 08:00:00'),
-(83, '尚硅谷Vue3教程',                        12, 'video', 'https://www.bilibili.com/video/BV1Zp4y1S7of', 'Vue3全家桶，前端主流，播放量600万+。', '尚硅谷-张天禹', 6, 1, 0, 0, 0, '2026-06-12 08:10:00'),
-(84, '黑马程序员前端HTML/CSS/JS',              12, 'video', 'https://www.bilibili.com/video/BV1p84y1P7cW', '前端三件套入门，播放量500万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-12 08:20:00'),
+(83, '尚硅谷Vue3教程',                        12, 'video', 'https://cn.vuejs.org/guide/introduction.html', 'Vue3全家桶，前端主流，播放量600万+。', '尚硅谷-张天禹', 6, 1, 0, 0, 0, '2026-06-12 08:10:00'),
+(84, '黑马程序员前端HTML/CSS/JS',              12, 'video', 'https://developer.mozilla.org/zh-CN/docs/Learn_web_development', '前端三件套入门，播放量500万+。', '黑马程序员', 6, 1, 0, 0, 0, '2026-06-12 08:20:00'),
 -- 概率论与数理统计 (category 1)
 (85, '《概率论与数理统计》教学视频全集',      1, 'video', 'https://www.bilibili.com/video/BV1ot411y7mU', '宋浩概率论，配套同济教材，播放量367万+。', '宋浩老师官方', 6, 1, 0, 0, 0, '2026-06-13 08:00:00'),
 (86, '概率论与数理统计4小时速成',             1, 'video', 'https://www.bilibili.com/video/BV1194y1f7vr', '期末突击专用，播放量200万+。', '框框老师', 6, 1, 0, 0, 0, '2026-06-13 08:10:00'),
@@ -386,8 +387,8 @@ INSERT INTO `resource` (`id`, `title`, `category_id`, `type`, `content_url`, `de
 (93, 'MCP 官方规范 - Model Context Protocol',     12, 'tutorial', 'https://github.com/modelcontextprotocol/modelcontextprotocol', 'MCP 官方规范，定义 AI 客户端与外部工具/数据源的标准通信协议(JSON-RPC)，Linux 基金会托管，25k+ Stars', 'Linux基金会', 6, 1, 0, 0, 0, '2026-06-14 09:00:00'),
 (94, 'MCP 官方服务器集合',                        12, 'tutorial', 'https://github.com/modelcontextprotocol/servers', 'MCP 官方服务器集合，含文件系统/GitHub/PostgreSQL/Brave搜索等 50+ 服务器实现，82k+ Stars', 'MCP官方', 6, 1, 0, 0, 0, '2026-06-14 09:10:00'),
 (95, 'Awesome MCP Servers - MCP 服务器资源聚合',   12, 'tutorial', 'https://github.com/punkpeye/awesome-mcp-servers', '最全面的 MCP 服务器资源聚合，收录 3000+ 开源 MCP 服务器，覆盖 20+ 垂直领域，33k+ Stars', '开源社区', 6, 1, 0, 0, 0, '2026-06-14 09:20:00'),
-(96, 'GitHub MCP - GitHub 官方 MCP 服务器',       12, 'tutorial', 'https://github.com/github/github-mcp', 'GitHub 官方 MCP 服务器，支持 OAuth 认证，让 AI 直接操作仓库/PR/Issue/CI/CD，21k+ Stars', 'GitHub', 6, 1, 0, 0, 0, '2026-06-14 09:30:00'),
-(97, 'Playwright MCP - AI 浏览器自动化',          12, 'tutorial', 'https://github.com/playwright/mcp', 'Playwright MCP 服务器，让 AI 驱动浏览器执行页面跳转/截图/表单填写/端到端测试，15k+ Stars', 'Microsoft', 6, 1, 0, 0, 0, '2026-06-14 09:40:00'),
+(96, 'GitHub MCP - GitHub 官方 MCP 服务器',       12, 'tutorial', 'https://github.com/github/github-mcp-server', 'GitHub 官方 MCP 服务器，支持 OAuth 认证，让 AI 直接操作仓库/PR/Issue/CI/CD，21k+ Stars', 'GitHub', 6, 1, 0, 0, 0, '2026-06-14 09:30:00'),
+(97, 'Playwright MCP - AI 浏览器自动化',          12, 'tutorial', 'https://github.com/microsoft/playwright-mcp', 'Playwright MCP 服务器，让 AI 驱动浏览器执行页面跳转/截图/表单填写/端到端测试，15k+ Stars', 'Microsoft', 6, 1, 0, 0, 0, '2026-06-14 09:40:00'),
 (98, 'Context7 - MCP 文档检索服务器',             12, 'tutorial', 'https://github.com/upstash/context7', 'Context7 MCP 服务器，自动检索库/框架最新文档，解决 LLM 训练数据滞后问题，12k+ Stars', 'Upstash', 6, 1, 0, 0, 0, '2026-06-14 09:50:00'),
 -- 技术栈学习资源
 (99, 'Build Your Own X - 从零手写教程合集',       5, 'tutorial', 'https://github.com/codecrafters-io/build-your-own-x', '从零手写数据库/编译器/操作系统/Docker/神经网络等 30+ 领域教程，费曼学习法最佳实践，491k+ Stars', 'GitHub', 6, 1, 0, 0, 0, '2026-06-14 10:00:00'),
@@ -681,9 +682,9 @@ INSERT INTO `banner` (`id`, `title`, `image_url`, `link_url`, `sort`, `status`) 
 
 -- ==================== 服务卡片数据 ====================
 INSERT INTO `form_card` (`id`, `title`, `resource_type`, `resource_id`, `content_url`, `sort_order`, `status`) VALUES
-(1, '数据结构与算法课件合集', 'book',    2,  'https://example.com/files/dsa-slides.zip',         1, 1),
-(2, 'Python数据分析入门教程', 'video',   9,  'https://example.com/files/python-data.mp4',         2, 1),
-(3, 'C语言-学生管理系统源码', 'software', 8, 'https://example.com/files/student-mgmt-c.zip',      3, 0);
+(1, '数据结构与算法课件合集', 'book',    2,  '/resource/2',         1, 1),
+(2, 'Python数据分析入门教程', 'video',   9,  '/resource/9',         2, 1),
+(3, 'C语言-学生管理系统源码', 'software', 8, '/resource/8',      3, 0);
 
 -- ==================== 帖子数据 ====================
 INSERT INTO `post` (`id`, `user_id`, `title`, `content`, `tags`, `image_urls`, `files`, `is_recommended`, `view_count`, `like_count`, `favorite_count`, `comment_count`, `status`, `create_time`) VALUES

@@ -18,6 +18,7 @@ from app.agent.middleware.ask_user import AskUserMiddleware
 from app.agent.middleware.guard import InputGuardMiddleware
 from app.agent.middleware.privacy import SensitiveInfoMiddleware
 from app.agent.middleware.resilience import AnswerFallbackMiddleware, SafeModelRetryMiddleware
+from app.agent.middleware.router import RouterMiddleware
 from app.agent.llm import get_llm
 
 # 需要人工确认的工具（当前没有写类工具，预留给未来的删除/管理员操作）
@@ -33,7 +34,9 @@ def build_middleware(thinking: bool, reasoning_effort: str | None, api_key: str,
         InputGuardMiddleware(),
         # ② 模型侧只看得到占位符
         SensitiveInfoMiddleware(),
-        # ③ 审批 / 提问：都是 interrupt 点
+        # ③ 本轮路由：寒暄直接结束（jump_to=end），并按分支裁剪工具（动态修改）
+        RouterMiddleware(),
+        # ④ 审批 / 提问：都是 interrupt 点
         HumanInTheLoopMiddleware(interrupt_on=HITL_TOOLS, description_prefix="该操作需要用户确认"),
         AskUserMiddleware(),
     ]

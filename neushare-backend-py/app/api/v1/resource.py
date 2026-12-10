@@ -188,6 +188,13 @@ async def create_resource(
     coverUrl: Optional[str] = Form(None),
     source: Optional[str] = Form(None),
     tags: Optional[str] = Form(None),
+    courseName: Optional[str] = Form(None),
+    teacher: Optional[str] = Form(None),
+    schoolYear: Optional[str] = Form(None),
+    term: Optional[str] = Form(None),
+    # 发布者授权：这份资料的正文是否允许 AI 解析并进入知识库（0/1，默认不授权）。
+    # 未授权时正文整份不进向量库，智能体只能用原来的站内关键词检索。
+    allowAiParse: Optional[int] = Form(None),
     file: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
     user: dict = Depends(get_current_user),
@@ -201,6 +208,9 @@ async def create_resource(
         "title": title, "categoryId": categoryId, "type": type,
         "contentUrl": contentUrl, "description": description,
         "coverUrl": coverUrl, "source": source, "tags": tags,
+        "courseName": courseName, "teacher": teacher,
+        "schoolYear": schoolYear, "term": term,
+        "allowAiParse": allowAiParse,
     }
     # 上传文件优先：存在则覆盖 contentUrl（与 Java fileUploadUtil.upload 一致）
     if file is not None and getattr(file, "filename", None):

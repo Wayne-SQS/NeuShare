@@ -31,6 +31,30 @@ export const AI_COMMANDS = [
     command: 'resource'
   },
   {
+    name: '/出题',
+    desc: '按站内笔记出一套自测题，例：/出题 进程调度',
+    type: 'semantic',
+    command: 'quiz'
+  },
+  {
+    name: '/计划',
+    desc: '生成带复习点的学习计划，例：/计划 考研 408 14 天',
+    type: 'semantic',
+    command: 'plan'
+  },
+  {
+    name: '/梳理',
+    desc: '把站内资料整理成知识大纲，例：/梳理 线性代数',
+    type: 'semantic',
+    command: 'outline'
+  },
+  {
+    name: '/讲解',
+    desc: '费曼式分层讲解，例：/讲解 死锁',
+    type: 'semantic',
+    command: 'explain'
+  },
+  {
     name: '/压缩',
     desc: '归纳压缩当前会话上下文',
     type: 'semantic',

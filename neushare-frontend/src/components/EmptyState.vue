@@ -34,19 +34,29 @@ defineProps({
 }
 
 .empty-state__icon {
-  width: 56px;
-  height: 56px;
+  position: relative;
+  width: 64px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius);
-  background: var(--bg-hover);
-  color: var(--text-muted);
+  border-radius: var(--radius-lg);
+  background: var(--gradient-brand-soft);
+  color: var(--accent);
   margin-bottom: var(--space-4);
+  box-shadow: inset 0 0 0 1px rgba(74, 107, 255, 0.12);
+}
+
+.empty-state__icon::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: calc(var(--radius-lg) + 8px);
+  border: 1px dashed rgba(74, 107, 255, 0.18);
 }
 
 .empty-state__title {
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   font-weight: var(--font-semibold);
   color: var(--text-primary);
 }

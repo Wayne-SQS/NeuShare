@@ -85,25 +85,45 @@ const handleClick = () => {
 <style scoped>
 .resource-card {
   position: relative;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-lg);
   cursor: pointer;
   overflow: hidden;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  box-shadow: 0 4px 18px rgba(41, 58, 130, 0.06), var(--glass-highlight);
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
 .resource-card:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-sm);
+  transform: translateY(-4px);
+  border-color: rgba(74, 107, 255, 0.28);
+  box-shadow: 0 18px 44px rgba(41, 58, 130, 0.14), var(--glass-highlight);
 }
 
 .card-cover {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: var(--bg-hover);
   flex-shrink: 0;
+}
+
+.card-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(16, 24, 40, 0) 55%, rgba(16, 24, 40, 0.16));
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.resource-card:hover .card-cover::after {
+  opacity: 1;
 }
 
 .cover-img {
@@ -115,10 +135,11 @@ const handleClick = () => {
 }
 
 .resource-card:hover .cover-img {
-  transform: scale(1.04);
+  transform: scale(1.05);
 }
 
 .cover-fallback {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -127,17 +148,45 @@ const handleClick = () => {
   justify-content: center;
   gap: var(--space-2);
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--gradient-brand);
+  overflow: hidden;
+}
+
+.cover-fallback::before {
+  content: '';
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  top: -90px;
+  right: -60px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.cover-fallback::after {
+  content: '';
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  bottom: -80px;
+  left: -40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .cover-icon {
-  font-size: 28px;
-  opacity: 0.9;
+  position: relative;
+  z-index: 1;
+  font-size: 30px;
+  opacity: 0.95;
 }
 
 .cover-text {
+  position: relative;
+  z-index: 1;
   font-size: var(--text-xs);
-  font-weight: var(--font-medium);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.04em;
   opacity: 0.95;
 }
 
@@ -145,20 +194,25 @@ const handleClick = () => {
   padding: var(--space-5);
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1;
 }
 
 .card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
+  min-width: 0;
 }
 
 .category-tag {
+  flex-shrink: 0;
   font-size: var(--text-xs);
-  font-weight: var(--font-medium);
-  color: var(--text-secondary);
-  background: var(--bg-hover);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-xs);
+  font-weight: var(--font-semibold);
+  color: var(--accent);
+  background: rgba(74, 107, 255, 0.1);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-full);
 }
 
 .title {
@@ -167,9 +221,16 @@ const handleClick = () => {
   color: var(--text-primary);
   margin-bottom: var(--space-2);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   letter-spacing: -0.01em;
+  line-height: 1.45;
+  transition: color var(--transition-fast);
+}
+
+.resource-card:hover .title {
+  color: var(--accent-dim);
 }
 
 .description {
@@ -186,7 +247,7 @@ const handleClick = () => {
 
 .card-meta {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-3);
   margin-bottom: var(--space-3);
   min-width: 0;
 }
@@ -208,7 +269,7 @@ const handleClick = () => {
 .card-footer {
   margin-top: auto;
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px dashed var(--border-default);
 }
 
 .time {
@@ -246,27 +307,29 @@ const handleClick = () => {
 .meta-chip {
   font-size: 11px;
   color: var(--text-secondary);
-  background: var(--bg-hover);
+  background: rgba(255, 255, 255, 0.8);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  padding: 2px 9px;
   cursor: pointer;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
 }
 
 .meta-chip:hover {
   color: var(--accent);
-  border-color: var(--accent);
+  border-color: rgba(74, 107, 255, 0.4);
+  background: rgba(74, 107, 255, 0.08);
 }
 
 :deep(mark.hl) {
-  background: var(--bg-hover);
-  color: var(--accent);
-  padding: 0 1px;
-  border-radius: 2px;
+  background: rgba(74, 107, 255, 0.14);
+  color: var(--accent-dim);
+  padding: 0 2px;
+  border-radius: 4px;
 }
 
 </style>

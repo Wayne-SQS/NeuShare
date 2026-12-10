@@ -42,8 +42,12 @@ const initials = computed(() => getInitial(props.comment.nickname || '匿'))
 
 <style scoped>
 .comment-item {
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-4) 0;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+.comment-item:last-child {
+  border-bottom: none;
 }
 
 .comment-main {
@@ -54,18 +58,22 @@ const initials = computed(() => getInitial(props.comment.nickname || '匿'))
 .comment-body {
   flex: 1;
   min-width: 0;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
 }
 
 .comment-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
 }
 
 .comment-name {
   font-size: var(--text-sm);
-  font-weight: var(--font-medium);
+  font-weight: var(--font-semibold);
   color: var(--text-primary);
 }
 
@@ -85,7 +93,11 @@ const initials = computed(() => getInitial(props.comment.nickname || '匿'))
 .comment-children {
   margin-left: var(--space-8);
   margin-top: var(--space-2);
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--border-subtle);
+  padding-left: var(--space-4);
+  border-left: 2px solid rgba(74, 107, 255, 0.16);
+}
+
+.comment-children .comment-body {
+  background: rgba(255, 255, 255, 0.45);
 }
 </style>

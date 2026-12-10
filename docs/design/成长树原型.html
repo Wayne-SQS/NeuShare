@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成长树 · 用户画像原型</title>
+<style>
+:root{
+  --bg:#080A14; --panel:#111524; --panel2:#161B2E; --line:#232A42;
+  --text:#E8ECFB; --muted:#8B93B4; --dim:#4A5372;
+  --study:#7C9CFF; --research:#5BE0BC; --comp:#FFB86B; --career:#C08BFF;
+  --gold:#FFD479;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+body{padding:26px 22px 40px;min-height:100vh}
+.wrap{max-width:1080px;margin:0 auto}
+
+/* 星空 */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(1.4px 1.4px at 12% 18%,#ffffff55,transparent 60%),
+    radial-gradient(1.2px 1.2px at 78% 12%,#ffffff4d,transparent 60%),
+    radial-gradient(1.6px 1.6px at 62% 78%,#ffffff3d,transparent 60%),
+    radial-gradient(1.2px 1.2px at 30% 62%,#ffffff44,transparent 60%),
+    radial-gradient(1.4px 1.4px at 88% 54%,#ffffff33,transparent 60%),
+    radial-gradient(1px 1px at 46% 34%,#ffffff40,transparent 60%),
+    radial-gradient(900px 620px at 50% -12%,#1B2350 0%,transparent 62%),
+    radial-gradient(760px 520px at 50% 112%,#161C3A 0%,transparent 60%)}
+.wrap{position:relative;z-index:1}
+
+/* 顶栏 */
+.hero{display:flex;align-items:center;gap:18px;background:linear-gradient(180deg,#141A2E,#0F1322);
+  border:1px solid var(--line);border-radius:20px;padding:16px 18px}
+.avatar{width:64px;height:64px;border-radius:18px;flex:0 0 64px;display:grid;place-items:center;
+  font-size:26px;background:radial-gradient(circle at 30% 25%,#2B3A6B,#141A2E);
+  border:1px solid #33406b;box-shadow:0 0 24px -6px #4b6bd6}
+.who{flex:1;min-width:0}
+.who .nm{font-size:18px;font-weight:700;letter-spacing:-.01em}
+.who .sub{font-size:12px;color:var(--muted);margin-top:3px}
+.lv{display:flex;align-items:center;gap:10px;margin-top:9px}
+.badge{font-size:11px;font-weight:800;letter-spacing:.06em;color:#1a1206;
+  background:linear-gradient(180deg,#FFE1A1,#F5B955);padding:3px 9px;border-radius:8px;
+  box-shadow:0 0 18px -4px #F5B95599}
+.xpbar{flex:1;height:8px;border-radius:99px;background:#1B2138;overflow:hidden;min-width:90px}
+.xpbar i{display:block;height:100%;width:0;border-radius:99px;
+  background:linear-gradient(90deg,#5B7BFF,#8BE2C0,#FFD479);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.xptxt{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn{appearance:none;border:1px solid var(--line);background:#161C2E;color:var(--text);
+  font-size:12px;font-weight:600;padding:7px 12px;border-radius:10px;cursor:pointer;font-family:inherit}
+.btn:hover{border-color:#3B4B7A;background:#1C2440}
+.btn.pri{background:linear-gradient(180deg,#5B7BFF,#3F5BE0);border-color:#6C87FF;color:#fff}
+.btn.pri:hover{filter:brightness(1.08)}
+
+/* 树 */
+.stage{position:relative;margin-top:16px;border:1px solid var(--line);border-radius:22px;
+  background:radial-gradient(1200px 700px at 50% 118%,#131A32 0%,#0B0E1A 60%);
+  overflow:hidden}
+#tree{display:block;width:100%;height:auto}
+.termAxis line{stroke:#1E2540;stroke-width:1}
+.termAxis text{font-size:12px;fill:#5A6488;font-family:inherit}
+.branchPath{fill:none;stroke-linecap:round}
+.seg{stroke-linecap:round}
+
+/* 节点 */
+.node{cursor:pointer}
+.node .halo{opacity:0;transition:opacity .4s}
+.node.unlocked .halo{opacity:1}
+.node.available .pulse{animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.18;r:34}50%{opacity:.42;r:42}}
+.node .core{transition:transform .25s, filter .25s}
+.node:hover .core{transform:scale(1.14)}
+.node text.lbl{font-size:12.5px;fill:#B9C2E0;font-family:inherit;font-weight:600;pointer-events:none;
+  paint-order:stroke;stroke:#080A14;stroke-width:4;stroke-linejoin:round}
+.node.unlocked text.lbl{fill:#EDF1FF}
+.node.locked text.lbl{fill:#5D688C;font-weight:500}
+.node text.ico{font-size:15px;pointer-events:none}
+.node .ringTrack{fill:none;stroke:#1E2540;stroke-width:3}
+.node .ringVal{fill:none;stroke-width:3;stroke-linecap:round;transition:stroke-dashoffset .8s}
+.node.locked .core{opacity:.5}
+.node.sel .core{filter:drop-shadow(0 0 10px currentColor)}
+
+/* 解锁动画 */
+@keyframes burst{0%{r:26;opacity:.9;stroke-width:5}100%{r:120;opacity:0;stroke-width:1}}
+.burst{animation:burst .75s ease-out forwards}
+
+/* 图例 */
+.legend{display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px 14px;border-top:1px solid #161B2C;
+  font-size:11.5px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dotl{width:9px;height:9px;border-radius:99px;display:inline-block}
+
+/* 详情面板 */
+.panel{margin-top:14px;display:grid;grid-template-columns:1.35fr 1fr;gap:14px}
+@media(max-width:760px){.panel{grid-template-columns:1fr}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 17px}
+.box h3{margin:0 0 4px;font-size:14px;letter-spacing:-.01em}
+.box .hint{font-size:11.5px;color:var(--muted)}
+#detail .name{font-size:17px;font-weight:800;letter-spacing:-.02em;margin:2px 0 2px}
+#detail .cond{font-size:12.5px;color:var(--muted);line-height:1.7;margin-top:8px}
+#detail .row{display:flex;justify-content:space-between;font-size:12px;margin-top:8px;
+  padding-top:8px;border-top:1px dashed #1E2540;color:var(--muted)}
+#detail .row b{color:var(--text);font-weight:600}
+.next{list-style:none;margin:10px 0 0;padding:0}
+.next li{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;
+  padding:9px 0;border-bottom:1px dashed #1B2238}
+.next li:last-child{border-bottom:none}
+.next .gap{color:var(--muted);font-size:11.5px}
+.next .xp{color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.status{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;margin-left:6px}
+.status.unlocked{background:#13301F;color:#5BE0BC}
+.status.available{background:#2A2413;color:#FFD479}
+.status.locked{background:#1B2138;color:#6C7798}
+.foot{margin-top:14px;font-size:11px;color:#5A6488;line-height:1.8}
+
+/* 待解锁池 */
+.pool{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+.poolhd{font-size:12px;color:var(--muted)}
+.poolhd b{color:var(--text);font-size:15px;font-variant-numeric:tabular-nums}
+.poollane{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:11px}
+.lanetag{font-size:11.5px;font-weight:700;width:56px;flex:0 0 56px}
+.pchip{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#9AA4C4;
+  background:#11162A;border:1px dashed #2A3352;border-radius:999px;padding:6px 11px;cursor:pointer;
+  font-family:inherit;transition:.15s}
+.pchip:hover{border-color:#3E4B78;border-style:solid;color:#DCE3FA}
+.pchip.avail{border-color:#FFD47988;border-style:solid;color:#F0DCA8;background:#221D12}
+.pchip.sel{border-color:#8FA6FF;color:#EDF1FF;background:#1A2340}
+.pchip em{font-style:normal;color:#FFD479;font-size:11px;font-variant-numeric:tabular-nums}
+.pdot{width:7px;height:7px;border-radius:99px;flex:0 0 7px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <div class="avatar">🧑‍💻</div>
+    <div class="who">
+      <div class="nm">孙秋实 <span class="hint" style="font-size:12px;color:var(--muted)">东北大学 · 软件工程 · 2024 级</span></div>
+      <div class="sub">画像 v12 · 2026-12-10 · 已修 125.5/167 学分 · 国三 ×1</div>
+      <div class="lv">
+        <span class="badge" id="lvBadge">LV 7</span>
+        <span class="xpbar"><i id="xpFill"></i></span>
+        <span class="xptxt" id="xpTxt">560 / 640 XP</span>
+      </div>
+    </div>
+    <div class="tools">
+      <button class="btn pri" id="unlockNext">演示：解锁下一个</button>
+      <button class="btn" id="reset">重置</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <svg id="tree" viewBox="0 0 1000 1320" aria-label="四主线成长树"></svg>
+    <div class="legend">
+      <span><i class="dotl" style="background:var(--study)"></i>学业</span>
+      <span><i class="dotl" style="background:var(--research)"></i>科研</span>
+      <span><i class="dotl" style="background:var(--comp)"></i>竞赛</span>
+      <span><i class="dotl" style="background:var(--career)"></i>就业技能</span>
+      <span style="margin-left:auto">位置＝真实解锁的学期，不是计划 · 未达成的不占时间轴</span>
+    </div>
+  </div>
+
+  <div class="pool" id="pool"></div>
+
+  <div class="panel">
+    <div class="box" id="detail"></div>
+    <div class="box">
+      <h3>下一步</h3>
+      <div class="hint">离你最近的三个可解锁节点</div>
+      <ul class="next" id="nextList"></ul>
+    </div>
+  </div>
+
+  <p class="foot">原型说明：数据是假的，用来验证「成长感」和四主线布局。<br>
+  节点位置＝真实解锁时间（同一个人可以一学期连点好几个）；未达成的进下方「待解锁池」，不占用时间轴。解锁条件全部是机器可判定的硬数据，不做模型判定。</p>
+</div>
+
+<script>
+"use strict";
+const TERM_LABEL = ["大一上","大一上","大二上","大二下","大三上","大三下","大四上","大四下"];
+const TERM_LABEL8 = ["大一上","大一下","大二上","大二下","大三上","大三下","大四上","大四下"];
+const YEAR_LABEL = ["大一","大二","大三","大四"];
+const NOW_TERM = 5;               // 2026 秋 = 大三上
+const ROOT = {x:500, y:1200};
+
+/* 每个节点只有三样东西：条件、经验、**实际解锁时间**。
+   at = null 表示还没达成 —— 它不进时间轴，进底部「待解锁池」。
+   进度快的人可以在同一个学期点亮 4、5 个，进度慢的人大四才点第一个，都由 at 决定。 */
+const BRANCHES = [
+  {id:"study", name:"学业", color:"#7C9CFF", dy:-42,
+   d:"M500,1200 C392,1030 276,820 196,118", side:"left",
+   nodes:[
+     {id:"s1", at:1,    name:"建档案", ico:"🧾", xp:20,  cond:"填完专业 + 年级", ev:"2024-09 入学档案"},
+     {id:"s2", at:null, name:"首学期 GPA≥3.5", ico:"📈", xp:80,  cond:"gpa_history[0] ≥ 3.5", ev:"待确认：教务导出没有 GPA，只有分数与等级"},
+     {id:"s3", at:2,    name:"全年无挂科", ico:"✅", xp:120, cond:"两学期课程全部通过", ev:"教务导出：116 门课无「未通过」"},
+     {id:"s4", at:null, name:"专业前 30%", ico:"🥉", xp:200, cond:"排名 ≤ 30%（保研申请门槛）", ev:"待确认"},
+     {id:"s5", at:null, name:"专业前 10%", ico:"🥈", xp:350, cond:"排名 ≤ 10%", ev:"待确认"},
+     {id:"s6", at:null, name:"保研资格线", ico:"🎓", xp:500, cond:"前30% + 四级425 + 无挂科", ev:"待确认"}
+   ]},
+  {id:"research", name:"科研", color:"#5BE0BC", dy:44,
+   d:"M500,1200 C478,1020 446,760 408,112", side:"left",
+   nodes:[
+     {id:"r1", at:4,    name:"精读一篇论文", ico:"📄", xp:30,  cond:"对话里问过论文并标记已读", ev:"2026-03 论文检索对话"},
+     {id:"r2", at:5,    name:"复现一个实验", ico:"🧪", xp:120, cond:"上传复现代码或笔记", ev:"2026-11 课程大作业"},
+     {id:"r3", at:null, name:"进实验室", ico:"🔬", xp:250, cond:"自述已进组 + 导师方向", ev:"待确认"},
+     {id:"r4", at:null, name:"大创立项", ico:"🌱", xp:300, cond:"竞赛库记录：国家级大创·立项", ev:"待确认"},
+     {id:"r5", at:null, name:"论文一作", ico:"📑", xp:600, cond:"上传录用通知", ev:"待确认"},
+     {id:"r6", at:null, name:"专利 / 软著", ico:"🧾", xp:400, cond:"上传受理号", ev:"待确认"}
+   ]},
+  {id:"competition", name:"竞赛", color:"#FFB86B", dy:-42,
+   d:"M500,1200 C522,1020 556,760 596,112", side:"right",
+   nodes:[
+     {id:"c1", at:3,    name:"首次参赛", short:"首赛", ico:"🚩", xp:50,  cond:"任一赛事报名记录", ev:"2025-11 第十九届软创赛报名"},
+     {id:"c2", at:4,    name:"校级获奖", short:"校三", ico:"🎖", xp:100, cond:"校级奖项（任意等级）", ev:"挑战杯校赛三等奖 · 队长"},
+     {id:"c3", at:4,    name:"区域 / 省级奖项", short:"区域一等", ico:"🏅", xp:300, cond:"省赛 / 区域赛奖项", ev:"软创赛东北赛区一等奖 · 队长"},
+     {id:"c4", at:4,    name:"国赛入围（国三+）", short:"国三", ico:"🏆", xp:400, cond:"国赛三等奖及以上", ev:"第十九届软创赛 国家级三等奖 · 队长"},
+     {id:"c5", at:null, name:"国赛二等奖及以上", ico:"🥈", xp:500, cond:"国赛二等奖 / 一等奖", ev:"待解锁"},
+     {id:"c6", at:null, name:"国赛一等奖 / ICPC 区域赛", ico:"👑", xp:800, cond:"对应记录", ev:"待解锁"}
+   ]},
+  {id:"career", name:"就业技能", color:"#C08BFF", dy:44,
+   d:"M500,1200 C612,1030 724,820 806,130", side:"right",
+   nodes:[
+     {id:"j1", at:5,    name:"简历 1.0", ico:"📃", xp:40,  cond:"上传简历或对话生成", ev:"8 份岗位拆分简历（2026-11）"},
+     {id:"j2", at:null, name:"项目复盘 3 个", ico:"🗂", xp:120, cond:"画像 projects ≥ 3", ev:"待确认"},
+     {id:"j3", at:null, name:"八股通关", ico:"🧠", xp:200, cond:"背八股完成度 ≥ 60%", ev:"待确认"},
+     {id:"j4", at:null, name:"实习 offer", ico:"💼", xp:350, cond:"自述 + 公司名", ev:"待确认"},
+     {id:"j5", at:null, name:"秋招投递 10 家", ico:"📮", xp:150, cond:"投递记录 ≥ 10", ev:"待确认"},
+     {id:"j6", at:null, name:"正式 offer", ico:"🎉", xp:700, cond:"自述 + 公司名", ev:"待确认"}
+   ]}
+];
+
+/* 已达成但条件已满足的「下一步」候选（演示用，真实实现由规则引擎算） */
+const AVAILABLE = new Set(["s2","s4","r3","c5","j2"]);
+const INIT = JSON.parse(JSON.stringify(BRANCHES));
+
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("tree");
+const el = (t, a) => { const n = document.createElementNS(NS, t); for (const k in a) n.setAttribute(k, a[k]); return n; };
+const allNodes = () => BRANCHES.flatMap(b => b.nodes.map(n => ({n, b})));
+const findNode = id => allNodes().find(x => x.n.id === id);
+const isUnlocked = n => n.at != null;
+
+/* ---------- 时间轴 ---------- */
+const yOfTerm = t => 1150 - (t - 1) * (1010 / 7);
+
+function drawAxis(){
+  const axis = el("g", {class:"termAxis"});
+  for (let t = 1; t <= 8; t++){
+    const y = yOfTerm(t);
+    axis.appendChild(el("line", {x1:70, y1:y, x2:930, y2:y, "stroke-dasharray":"2 7"}));
+    axis.appendChild(Object.assign(el("text", {x:26, y:y + 4}), {textContent:TERM_LABEL8[t-1]}));
+  }
+  for (let i = 0; i < 4; i++){
+    const yMid = (yOfTerm(2 * i + 1) + yOfTerm(2 * i + 2)) / 2;
+    axis.appendChild(Object.assign(
+      el("text", {x:930, y:yMid + 4, "text-anchor":"end", "font-size":"12",
+                  fill:"#5C6890", "font-weight":"700"}), {textContent:YEAR_LABEL[i]}));
+    if (i < 3){
+      const ySep = (yOfTerm(2 * i + 2) + yOfTerm(2 * i + 3)) / 2;
+      axis.appendChild(el("line", {x1:70, y1:ySep, x2:930, y2:ySep, stroke:"#1C2338", "stroke-width":1}));
+    }
+  }
+  svg.appendChild(axis);
+}
+
+function drawNow(){
+  const y = yOfTerm(NOW_TERM), h = 46;
+  const g = el("g", {});
+  const defs = el("defs", {});
+  const grad = el("linearGradient", {id:"nowGrad", x1:"0", y1:"0", x2:"1", y2:"0"});
+  grad.appendChild(el("stop", {offset:"0%", "stop-color":"#5B7BFF", "stop-opacity":"0"}));
+  grad.appendChild(el("stop", {offset:"50%", "stop-color":"#5B7BFF", "stop-opacity":".16"}));
+  grad.appendChild(el("stop", {offset:"100%", "stop-color":"#5B7BFF", "stop-opacity":"0"}));
+  defs.appendChild(grad); g.appendChild(defs);
+  g.appendChild(el("rect", {x:60, y:y - h / 2, width:880, height:h, fill:"url(#nowGrad)"}));
+  g.appendChild(el("line", {x1:70, y1:y, x2:930, y2:y, stroke:"#5B7BFF", "stroke-width":1,
+                            "stroke-dasharray":"3 6", opacity:".55"}));
+  const t = el("text", {x:930, y:y - h / 2 - 6, "text-anchor":"end", "font-size":"11", fill:"#8FA6FF", "font-weight":"700"});
+  t.textContent = "现在 · 2026 冬 · 大三上";
+  g.appendChild(t);
+  svg.appendChild(g);
+}
+
+/* ---------- 分支 + 位置：位置 = 真实解锁学期 ---------- */
+let nodePos = {};
+function drawBranches(){
+  nodePos = {};
+  BRANCHES.forEach(b => {
+    const p = el("path", {d:b.d, class:"branchPath", stroke:b.color, "stroke-width":3.4, opacity:.16});
+    svg.appendChild(p);
+    const L = p.getTotalLength(), samples = [];
+    for (let i = 0; i <= 400; i++) samples.push(p.getPointAtLength(L * i / 400));
+    const at = y => {
+      let best = samples[0];
+      for (const s of samples) if (Math.abs(s.y - y) < Math.abs(best.y - y)) best = s;
+      return {x:best.x, y:best.y};
+    };
+
+    // 同一学期解锁多个：横向散开 + 标签上下交错，不再竖直堆
+    const groups = {};
+    b.nodes.filter(isUnlocked).forEach(n => (groups[n.at] = groups[n.at] || []).push(n));
+    Object.entries(groups).forEach(([term, list]) => {
+      const base = at(yOfTerm(+term)), n = list.length;
+      // 越重的成就摆在外侧，避免挤向中间贴着别的分支
+      list.slice().sort((x, y) => x.xp - y.xp).forEach((node, i) => {
+        nodePos[node.id] = {
+          x: base.x + 20 + (i - (n - 1) / 2) * 82,
+          y: base.y + (n > 1 ? (i % 2 ? 16 : -16) : 0),
+          label: n > 1 ? (i % 2 ? "down" : "up") : "branch",
+          short: n > 1, branch:b, node
+        };
+      });
+    });
+  });
+}
+
+function drawEdges(){
+  BRANCHES.forEach(b => {
+    const list = b.nodes.filter(isUnlocked).slice().sort((x, y) => x.at - y.at);
+    let prev = ROOT;
+    list.forEach(n => {
+      const p = nodePos[n.id];
+      const mid = {x:(prev.x + p.x) / 2 + (b.side === "left" ? -12 : 12), y:(prev.y + p.y) / 2};
+      svg.appendChild(el("path", {
+        d:`M${prev.x},${prev.y} Q${mid.x},${mid.y} ${p.x},${p.y}`,
+        class:"seg", stroke:b.color, "stroke-width":2.4, opacity:.7, fill:"none"
+      }));
+      prev = p;
+    });
+  });
+}
+
+function drawRoot(){
+  const g = el("g", {class:"node sel"});
+  g.appendChild(el("circle", {cx:ROOT.x, cy:ROOT.y + 46, r:52, fill:"#5B7BFF", opacity:".07"}));
+  g.appendChild(el("circle", {cx:ROOT.x, cy:ROOT.y + 46, r:34, fill:"#141A2E",
+                              stroke:"#3F5BE0", "stroke-width":2}));
+  const t1 = el("text", {x:ROOT.x, y:ROOT.y + 41, "text-anchor":"middle", class:"lbl", "font-size":"22"});
+  t1.textContent = "我";
+  const t2 = el("text", {x:ROOT.x, y:ROOT.y + 66, "text-anchor":"middle", class:"lbl", "font-size":"11.5"});
+  t2.textContent = "软件工程 · 2024 级";
+  g.append(t1, t2);
+  svg.appendChild(g);
+}
+
+let nodeEls = {};
+function drawNodes(){
+  nodeEls = {};
+  BRANCHES.forEach(b => {
+    b.nodes.filter(isUnlocked).forEach(n => {
+      const pos = nodePos[n.id];
+      const g = el("g", {class:"node unlocked", "data-id":n.id, transform:`translate(${pos.x},${pos.y})`});
+      g.style.color = b.color;
+      const halo = el("circle", {cx:0, cy:0, r:40, fill:"none", stroke:b.color,
+                                 "stroke-width":2, opacity:".45", filter:"blur(3px)", class:"halo"});
+      const core = el("circle", {cx:0, cy:0, r:25, class:"core", fill:b.color,
+                                 stroke:b.color, "stroke-width":2.2});
+      const ico = el("text", {x:0, y:5.5, "text-anchor":"middle", class:"ico"});
+      ico.textContent = n.ico;
+
+      let lx = 0, ly = b.dy, anchor = "middle";
+      if (pos.label === "up"){ ly = -44; }
+      else if (pos.label === "down"){ ly = 48; }
+      const lbl = el("text", {x:lx, y:ly, "text-anchor":anchor, class:"lbl"});
+      lbl.textContent = pos.short && n.short ? n.short : n.name;
+
+      g.append(halo, core, ico, lbl);
+      svg.appendChild(g);
+      nodeEls[n.id] = {g, n, b};
+
+      g.addEventListener("click", () => selectNode(n.id));
+      g.addEventListener("mouseenter", e => showTip(n, b, e));
+      g.addEventListener("mousemove", e => moveTip(e));
+      g.addEventListener("mouseleave", hideTip);
+    });
+  });
+}
+
+function renderTree(){
+  svg.innerHTML = "";
+  drawAxis(); drawNow(); drawBranches(); drawEdges(); drawRoot(); drawNodes();
+}
+
+/* ---------- 顶部 XP ---------- */
+function totalXp(){ return allNodes().filter(x => isUnlocked(x.n)).reduce((s, x) => s + x.n.xp, 0); }
+
+function paint(){
+  const xp = totalXp();
+  const lv = Math.floor(Math.sqrt(xp / 10));
+  const next = 10 * (lv + 1) ** 2, prev = 10 * lv ** 2;
+  document.getElementById("lvBadge").textContent = "LV " + lv;
+  document.getElementById("xpFill").style.width =
+    Math.min(100, (xp - prev) / (next - prev) * 100) + "%";
+  document.getElementById("xpTxt").textContent = `${xp} / ${next} XP`;
+  renderNext();
+  renderPool();
+  if (selected) selectNode(selected, true);
+}
+
+/* ---------- 待解锁池 ---------- */
+function renderPool(){
+  const locked = allNodes().filter(x => !isUnlocked(x.n));
+  const box = document.getElementById("pool");
+  box.innerHTML =
+    `<div class="poolhd">待解锁 <b>${locked.length}</b> 个 · 不占时间轴，谁先达成谁先点亮</div>` +
+    BRANCHES.map(b => {
+      const list = b.nodes.filter(n => !isUnlocked(n));
+      if (!list.length) return "";
+      return `<div class="poollane"><span class="lanetag" style="color:${b.color}">${b.name}</span>` +
+        list.map(n => `<button class="pchip${AVAILABLE.has(n.id) ? " avail" : ""}" data-id="${n.id}">
+            <i class="pdot" style="background:${b.color}"></i>${n.name}<em>+${n.xp}</em>
+          </button>`).join("") + `</div>`;
+    }).join("");
+  box.querySelectorAll(".pchip").forEach(c => {
+    c.addEventListener("click", () => selectNode(c.dataset.id));
+    c.addEventListener("mouseenter", e => { const f = findNode(c.dataset.id); showTip(f.n, f.b, e); });
+    c.addEventListener("mousemove", e => moveTip(e));
+    c.addEventListener("mouseleave", hideTip);
+  });
+}
+
+/* ---------- 下一步 ---------- */
+function renderNext(){
+  const rows = allNodes().filter(x => AVAILABLE.has(x.n.id)).slice(0, 3);
+  document.getElementById("nextList").innerHTML = rows.map(({n, b}) => `
+    <li>
+      <div><b style="color:${b.color}">${n.name}</b>
+        <div class="gap">${b.name} · 达成即解锁</div></div>
+      <div class="xp">+${n.xp} XP</div>
+    </li>`).join("") || `<li class="gap">全部解锁完成 🎉</li>`;
+}
+
+/* ---------- 详情 ---------- */
+let selected = "c4";
+function selectNode(id, keep){
+  const f = findNode(id);
+  if (!f) return;
+  selected = id;
+  Object.values(nodeEls).forEach(o => o.g.classList.toggle("sel", o.n.id === id));
+  document.querySelectorAll(".pchip").forEach(c => c.classList.toggle("sel", c.dataset.id === id));
+  const {n, b} = f;
+  const unlocked = isUnlocked(n);
+  const st = unlocked ? ["unlocked", "已解锁"] : (AVAILABLE.has(id) ? ["available", "可解锁"] : ["locked", "未达成"]);
+  const when = unlocked ? ` · 解锁于 ${TERM_LABEL8[n.at - 1]}` : " · 随时可能发生，不限学期";
+  document.getElementById("detail").innerHTML = `
+    <div class="hint" style="color:${b.color}">${b.name}${when}</div>
+    <div class="name">${n.name}<span class="status ${st[0]}">${st[1]}</span></div>
+    <div class="cond"><b>解锁条件：</b>${n.cond}</div>
+    <div class="cond"><b>证据来源：</b>${n.ev}</div>
+    <div class="row"><span>经验值</span><b style="color:var(--gold)">+${n.xp} XP</b></div>
+    <div class="row"><span>节点 ID</span><b>${n.id}</b></div>`;
+  if (!keep) document.getElementById("detail").scrollIntoView({behavior:"smooth", block:"nearest"});
+}
+
+/* ---------- 悬停提示 ---------- */
+let tip;
+function showTip(n, b, e){
+  hideTip();
+  tip = document.createElement("div");
+  tip.style.cssText = `position:fixed;z-index:99;max-width:250px;padding:9px 11px;border-radius:11px;
+    background:#0E1322;border:1px solid ${b.color}66;color:#DCE3FA;
+    font-size:12px;line-height:1.6;pointer-events:none;box-shadow:0 10px 30px -10px #000`;
+  tip.innerHTML = `<b style="color:${b.color}">${n.name}</b><br>${n.cond}<br>
+    <span style="color:#7C86A8">${isUnlocked(n) ? "已解锁 · " + TERM_LABEL8[n.at - 1] : "未解锁"} · +${n.xp} XP</span>`;
+  document.body.appendChild(tip);
+  moveTip(e);
+}
+function moveTip(e){
+  if (!tip) return;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 265) + "px";
+  tip.style.top = Math.min(e.clientY + 14, innerHeight - 110) + "px";
+}
+function hideTip(){ if (tip){ tip.remove(); tip = null; } }
+
+/* ---------- 演示按钮 ---------- */
+document.getElementById("unlockNext").addEventListener("click", () => {
+  const hit = allNodes().find(x => AVAILABLE.has(x.n.id));
+  if (!hit) return;
+  hit.n.at = NOW_TERM;              // 演示：算作本学期达成
+  AVAILABLE.delete(hit.n.id);
+  renderTree();
+  paint();
+  selectNode(hit.n.id);
+});
+document.getElementById("reset").addEventListener("click", () => {
+  BRANCHES.length = 0;
+  INIT.forEach(b => BRANCHES.push(JSON.parse(JSON.stringify(b))));
+  AVAILABLE.clear();
+  ["s2","s4","r3","c5","j2"].forEach(x => AVAILABLE.add(x));
+  renderTree();
+  paint();
+  selectNode("c4");
+});
+
+renderTree();
+paint();
+
+</script>
+</body>
+</html>

@@ -75,6 +75,51 @@ class Settings:
         "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
     )
 
+    # ---- 站内检索（2026-12）----
+    # 归一化 embedding 下 FAISS 返回的是 L2 距离（越小越相关）。
+    # 超过这个值就标 relevance=low，让模型引用时说明不确定；不直接丢弃片段，
+    # 避免阈值误伤导致「明明有资料却说平台没收录」。想关掉就设一个很大的值。
+    retrieval_low_confidence_distance = float(
+        _get("RETRIEVAL_LOW_CONFIDENCE_DISTANCE", "1.15")
+    )
+    # 出题比回答更怕跑题：回答可以「引用低相关片段并标注不确定」，
+    # 而题目一旦从无关笔记挖空，用户看到的就是一道错题，所以这里用更严的阈值。
+    quiz_max_distance = float(_get("QUIZ_MAX_DISTANCE", "0.85"))
+    # 是否索引「没有挂到任何资源上的文件」：生产默认关闭。
+    # 上传失败残留、已删除资源的文件都会留在 uploads 里，索引它们等于把
+    # 用户看不到的内容塞进知识库，引用卡片也没有可跳转的资源。
+    index_unlinked_notes = _get("INDEX_UNLINKED_NOTES", "false").lower() == "true"
+
+    # ---- 扫描件 OCR（2026-12）----
+    # 手机拍的课件 / 扫描版 PDF 没有文字层，抽出来是空的，只能光栅化后跑 OCR。
+    ocr_enabled = _get("OCR_ENABLED", "true").lower() == "true"
+    ocr_max_pages = int(_get("OCR_MAX_PAGES", "20"))  # 一份几百页的扫描件别整本 OCR
+    ocr_dpi = int(_get("OCR_DPI", "200"))
+
+    # ---- 课件解析（MinerU 云端，2026-12）----
+    # 版权红线分两层，别再混在一起：
+    #   ① **进不进知识库**由发布者逐份决定（resource.allow_ai_parse），代码里见
+    #      loader._ai_parse_authorized；未授权 → 正文整份不索引，走原来的关键词检索。
+    #   ② **进库时用不用云端**由下面这个运维总开关决定；关掉后已授权的资料
+    #      照样用本地 pypdf / OCR 入库，只是不把文件传给第三方。
+    # 所以这个开关默认 false 并不影响功能：授权资料的正文仍然会入库。
+    mineru_allow_remote = _get("MINERU_ALLOW_REMOTE", "false").lower() == "true"
+    # CLI 路径；留空则自动探测 PATH 与官方安装器默认落点 ~/.mineru/bin
+    mineru_cli = _get("MINERU_CLI", "")
+    mineru_token = _get("MINERU_TOKEN", "")
+    # vlm（默认，公式/表格/双栏效果好，约 10 s/页）| pipeline（快，传统版面+OCR 管线）
+    mineru_model = _get("MINERU_MODEL", "vlm")
+    # 轮询等待总时长（官网单文件默认 300 s，这里给足余量）
+    mineru_timeout_seconds = int(_get("MINERU_TIMEOUT", "600"))
+    # 单份课件最多解析多少页：官网 extract 上限 200 页，这里默认更保守。
+    # 设为 0 或负数 = 不设上限（仍受官网 200 页约束）。
+    mineru_max_pages = int(_get("MINERU_MAX_PAGES", "60"))
+    # 扫描件没有文字层，不开 OCR 会解析出空白页；打开的代价只是慢
+    mineru_ocr = _get("MINERU_OCR", "true").lower() == "true"
+    # 解析结果缓存（按 文件sha256.md 命名）。**必须持久化**：VLM 约 10 s/页，
+    # 没有缓存的话每次 /ai/index/rebuild 都要重新上传+重新付费。
+    parse_cache_dir = str((BASE_DIR / _get("PARSE_CACHE_DIR", "./parse_cache")).resolve())
+
     # ---- 跨会话长期记忆 ----
     # 总开关：关掉后既不召回也不提取（历史数据保留，随时可再打开）
     memory_enabled = _get("MEMORY_ENABLED", "true").lower() == "true"
@@ -102,6 +147,8 @@ class Settings:
     ask_user_enabled = _get("ASK_USER_ENABLED", "true").lower() == "true"
     # 单线程最多连续中断次数，防模型反复问
     interrupt_max_per_thread = int(_get("INTERRUPT_MAX_PER_THREAD", "3"))
+    # 本轮路由（docs/10 §8）：寒暄直接结束、按分支裁剪工具；关掉即退回改造前行为
+    routing_enabled = _get("ROUTING_ENABLED", "true").lower() == "true"
     # 断网重连
     model_max_retries = int(_get("MODEL_MAX_RETRIES", "2"))
     model_fallback_model = _get("MODEL_FALLBACK_MODEL", "deepseek-chat")
@@ -115,6 +162,13 @@ class Settings:
     # memory = 只在进程内（开发/测试）；sqlite = 落盘，重启后仍能 resume 未决中断
     checkpoint_backend = _get("CHECKPOINT_BACKEND", "memory")
     checkpoint_sqlite_path = _get("CHECKPOINT_SQLITE_PATH", "./data/agent_checkpoints.sqlite")
+
+    # ---- 外部 MCP 服务（docs/10 §9.3）----
+    # 默认关：MCP 服务是外部进程，测试/CI 不该被它们拖慢或撑爆工具表。
+    # 打开后在 MCP_SERVERS 里按 JSON 配服务；加载失败自动降级成「没有 MCP 工具」。
+    mcp_enabled = _get("MCP_ENABLED", "false").lower() == "true"
+    mcp_servers = _get("MCP_SERVERS", "")
+    mcp_timeout_seconds = int(_get("MCP_TIMEOUT_SECONDS", "30"))
 
     @property
     def cors_origin_list(self) -> list[str]:

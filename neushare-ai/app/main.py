@@ -18,7 +18,9 @@ from app.agent import stream as agent_stream
 from app.agent.graph import drop_thread, get_agent, thread_id_for
 from app.memory import extract as memory_extract
 from app.memory import store as memory_store
-from app.schemas import ChatRequest, ConversationCreate, MemoryCreate, MemoryUpdate, ResumeRequest
+from app.schemas import (
+    ChatRequest, ConversationCreate, MemoryCreate, MemoryUpdate, ResumeRequest, StudyFeedback,
+)
 from app.services.byok import resolve_user_keys
 from app.utils import fmt_dt
 
@@ -44,6 +46,19 @@ async def lifespan(app: FastAPI):
         log.info("vectorstore warmed up")
     except Exception as e:  # noqa: BLE001
         log.exception("startup index warmup failed: %s", e)
+
+    # 外部 MCP 工具：必须异步预加载（get_agent 是同步的）。
+    # 失败只降级成「没有 MCP 工具」，绝不影响服务启动。
+    try:
+        from app.agent import mcp_tools
+        mcp_loaded = await mcp_tools.init()
+        if mcp_loaded:
+            log.info("MCP tools loaded: %s", [t.name for t in mcp_loaded])
+        elif settings.mcp_enabled:
+            log.warning("MCP_ENABLED=true 但没有加载到任何工具（检查 MCP_SERVERS）")
+    except Exception as e:  # noqa: BLE001
+        log.warning("MCP 初始化失败，本轮按无 MCP 工具启动: %s", e)
+
     yield
     await close_checkpointer()
     log.info("neushare-ai shutting down")
@@ -202,6 +217,17 @@ def _sse_line(event_type: str, payload, cid: int) -> str:
         return f"event: resources\ndata: {json.dumps({'resources': payload}, ensure_ascii=False)}\n\n"
     if event_type == "web_sources":
         return f"event: web_sources\ndata: {json.dumps({'sources': payload}, ensure_ascii=False)}\n\n"
+    if event_type in ("quiz", "study_plan", "outline"):
+        # 学习卡片：事件名与 JSON 顶层字段同名，前端一行就能解析
+        return (
+            f"event: {event_type}\ndata: "
+            f"{json.dumps({event_type: payload}, ensure_ascii=False)}\n\n"
+        )
+    if event_type == "suggestions":
+        return (
+            "event: suggestions\ndata: "
+            f"{json.dumps({'suggestions': payload}, ensure_ascii=False)}\n\n"
+        )
     if event_type == "notice":
         return f"event: notice\ndata: {json.dumps({'message': payload}, ensure_ascii=False)}\n\n"
     if event_type == "interrupt":
@@ -293,6 +319,7 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
     keys = await resolve_user_keys(user["userId"], authorization)
 
     full, sources, resources, web_sources, notice, stats = "", [], [], [], "", {}
+    quiz, study_plan, outline, suggestions = None, None, None, []
     async for etype, payload in agent_stream.stream_answer(
         body.question,
         None,
@@ -319,6 +346,14 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
             notice = payload
         elif etype == "stats":
             stats = payload
+        elif etype == "quiz":
+            quiz = payload
+        elif etype == "study_plan":
+            study_plan = payload
+        elif etype == "outline":
+            outline = payload
+        elif etype == "suggestions":
+            suggestions = payload
         elif etype == "error":
             return JSONResponse({"code": 500, "message": payload, "data": None}, 500)
 
@@ -341,7 +376,9 @@ async def chat(body: ChatRequest, authorization: Optional[str] = Header(None)):
     return {"code": 0, "data": {"conversation_id": cid, "content": full,
                                 "sources": sources, "resources": resources,
                                 "web_sources": web_sources, "notice": notice,
-                                "stats": stats}}
+                                "stats": stats, "quiz": quiz,
+                                "study_plan": study_plan, "outline": outline,
+                                "suggestions": suggestions}}
 
 
 @app.post("/ai/chat/stream")
@@ -544,6 +581,30 @@ def clear_memory(authorization: Optional[str] = Header(None)):
     return {"code": 0, "data": {"deleted": n}}
 
 
+# ---------------- 学习自评（辅助学习闭环）----------------
+
+@app.post("/ai/study/feedback")
+def submit_study_feedback(body: StudyFeedback, authorization: Optional[str] = Header(None)):
+    """把自测卡片的「会了 / 没会」写进当前用户的长期记忆。
+
+    user_id 只从 JWT 取，category 固定为 progress；下一轮 system prompt 会自动召回，
+    让模型优先照顾还没掌握的知识点。记忆功能关闭时不报错，只是不落库。
+    """
+    user = _require_user(authorization)
+    if not settings.memory_enabled:
+        return {"code": 0, "data": {"saved": False, "reason": "长期记忆功能已关闭"}}
+    from app.agent.study import format_progress_memory
+
+    content = format_progress_memory(body.topic, body.mastered, body.item_id)
+    mid = memory_store.add_memory(
+        user["userId"],
+        "progress",
+        content,
+        source_conversation_id=body.conversation_id,
+    )
+    return {"code": 0, "data": {"saved": bool(mid), "memory_id": mid}}
+
+
 # ---------------- admin ----------------
 
 @app.post("/ai/index/rebuild")
@@ -556,6 +617,22 @@ def rebuild_index(authorization: Optional[str] = Header(None)):
         return {"code": 0, "data": {"notes": notes, "resources": resources, "chunks": chunks}}
     except Exception as e:  # noqa: BLE001
         log.exception("rebuild failed")
+        return JSONResponse({"code": 500, "message": str(e), "data": None}, 500)
+
+
+@app.post("/ai/index/refresh")
+def refresh_index(authorization: Optional[str] = Header(None)):
+    """增量刷新 FAISS：只处理新增 / 变更 / 下架的资料，不再每次全量重建。
+
+    老索引没有 manifest 时会自动做一次全量重建并记账；之后一律走增量。
+    """
+    user = _require_user(authorization)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="无访问权限")
+    try:
+        return {"code": 0, "data": builder.refresh_index()}
+    except Exception as e:  # noqa: BLE001
+        log.exception("index refresh failed")
         return JSONResponse({"code": 500, "message": str(e), "data": None}, 500)
 
 

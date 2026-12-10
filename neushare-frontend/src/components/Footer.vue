@@ -43,9 +43,23 @@
 
 <style scoped>
 .footer {
-  border-top: 1px solid var(--border-default);
-  background: var(--bg-base);
+  position: relative;
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(255, 255, 255, 0.7);
   margin-top: auto;
+}
+
+.footer::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--gradient-brand);
+  opacity: 0.35;
 }
 
 .footer-container {
@@ -69,25 +83,26 @@
 }
 
 .logo-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--gradient-brand);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--text-inverse);
+  box-shadow: 0 4px 12px rgba(74, 107, 255, 0.26);
 }
 
 .logo-text {
   font-size: var(--text-lg);
   font-weight: var(--font-bold);
   color: var(--text-primary);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 
 .footer-desc {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
 }
@@ -114,11 +129,13 @@
 .link-group a {
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  transition: var(--transition-fast);
+  transition: color var(--transition-fast), transform var(--transition-fast);
+  width: fit-content;
 }
 
 .link-group a:hover {
   color: var(--accent);
+  transform: translateX(2px);
 }
 
 .footer-bottom {

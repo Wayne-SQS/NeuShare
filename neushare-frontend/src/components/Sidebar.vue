@@ -41,19 +41,22 @@ const handleSelect = (index) => {
 
 <style scoped>
 .sidebar {
-  width: 200px;
-  background: var(--bg-surface);
-  border-radius: var(--radius);
-  border: 1px solid var(--border-default);
+  width: 208px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(255, 255, 255, 0.8);
   overflow: hidden;
   flex-shrink: 0;
   align-self: flex-start;
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .sidebar-menu {
   border-right: none;
   background: transparent;
-  padding: var(--space-2) 0;
+  padding: var(--space-2);
 }
 
 .sidebar-menu .el-menu-item {
@@ -62,18 +65,21 @@ const handleSelect = (index) => {
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: var(--font-medium);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-1);
   transition: var(--transition-fast);
 }
 
 .sidebar-menu .el-menu-item:hover {
   color: var(--text-primary);
-  background: var(--bg-hover);
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .sidebar-menu .el-menu-item.is-active {
-  background: var(--info-bg);
+  background: rgba(74, 107, 255, 0.1);
   color: var(--accent);
-  border-right: 2px solid var(--accent);
+  font-weight: var(--font-semibold);
+  box-shadow: inset 0 0 0 1px rgba(74, 107, 255, 0.14);
 }
 
 @media (max-width: 767px) {
@@ -83,7 +89,8 @@ const handleSelect = (index) => {
 
   .sidebar-menu {
     display: flex;
-    padding: 0;
+    padding: var(--space-2);
+    overflow-x: auto;
   }
 
   .sidebar-menu .el-menu-item {
@@ -91,14 +98,9 @@ const handleSelect = (index) => {
     justify-content: center;
     height: var(--control-height-lg);
     line-height: var(--control-height-lg);
-    border-right: none;
-    border-bottom: 2px solid transparent;
+    margin-bottom: 0;
     padding: 0 var(--space-2) !important;
-  }
-
-  .sidebar-menu .el-menu-item.is-active {
-    border-right: none;
-    border-bottom-color: var(--accent);
+    white-space: nowrap;
   }
 }
 </style>

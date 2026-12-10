@@ -12,11 +12,23 @@ _rec_splitter = RecursiveCharacterTextSplitter(
 )
 
 
+def _is_markdown(doc: Document) -> bool:
+    """这份文档是 Markdown 结构吗？
+
+    两个来源都算：``.md`` 笔记（文件名判断）与 MinerU 云端解析的 PDF
+    （``content_format == "markdown"``，文件名还是 .pdf）。
+    """
+    metadata = doc.metadata or {}
+    if metadata.get("content_format") == "markdown":
+        return True
+    file_name = (metadata.get("file_name") or "").lower()
+    return file_name.endswith((".md", ".markdown"))
+
+
 def split_documents(docs: list[Document]) -> list[Document]:
     result: list[Document] = []
     for d in docs:
-        fn = (d.metadata.get("file_name") or "").lower()
-        if d.metadata.get("source_type") == "note" and fn.endswith((".md", ".markdown")):
+        if d.metadata.get("source_type") == "note" and _is_markdown(d):
             chunks = _md_splitter.split_text(d.page_content)
             for c in chunks:
                 c.metadata = {**d.metadata, **c.metadata}

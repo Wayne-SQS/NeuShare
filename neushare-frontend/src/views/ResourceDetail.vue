@@ -442,18 +442,36 @@ onMounted(async () => {
 }
 
 .state-panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 /* Header: 标题 / 作者统计 / 操作 */
 .resource-header {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  position: relative;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-lg);
   padding: var(--space-7);
   margin-bottom: var(--space-4);
+  overflow: hidden;
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+}
+
+.resource-header::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--gradient-brand);
 }
 
 .header-top {
@@ -465,9 +483,10 @@ onMounted(async () => {
 }
 
 .category-tag {
-  color: var(--text-secondary);
-  border-color: var(--border-default);
-  background: var(--bg-deep);
+  color: var(--accent);
+  border-color: rgba(74, 107, 255, 0.24);
+  background: rgba(74, 107, 255, 0.08);
+  font-weight: var(--font-semibold);
 }
 
 .upload-time {
@@ -513,48 +532,53 @@ onMounted(async () => {
   gap: var(--space-3);
   margin-top: var(--space-5);
   padding-top: var(--space-4);
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px dashed var(--border-default);
 }
 
 .action-btn {
-  background: var(--bg-surface);
+  background: rgba(255, 255, 255, 0.85);
   border: 1px solid var(--border-default);
   color: var(--text-secondary);
 }
 
 .action-btn:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+  border-color: rgba(74, 107, 255, 0.4);
+  color: var(--accent);
+  background: #fff;
 }
 
 .action-btn--active {
-  border-color: var(--accent);
+  border-color: rgba(74, 107, 255, 0.4);
   color: var(--accent);
-  background: var(--info-bg);
+  background: rgba(74, 107, 255, 0.1);
 }
 
 .action-btn--ai {
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--gradient-brand);
   border-color: transparent;
   color: #fff;
   font-weight: var(--font-medium);
+  box-shadow: 0 8px 20px rgba(74, 107, 255, 0.28);
 }
 
 .action-btn--ai:hover {
   color: #fff;
   border-color: transparent;
-  opacity: 0.92;
-  box-shadow: var(--shadow-accent);
+  filter: brightness(1.05);
+  box-shadow: 0 12px 26px rgba(74, 107, 255, 0.34);
 }
 
 /* Content / comments */
 .content-card,
 .comment-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-lg);
   padding: var(--space-6);
   margin-bottom: var(--space-4);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .card-label {
@@ -577,12 +601,17 @@ onMounted(async () => {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  background: var(--bg-deep);
+  background: rgba(244, 247, 255, 0.85);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-sm);
   border: 1px solid var(--border-subtle);
   word-break: break-all;
+}
+
+.file-info .el-icon {
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 /* 文件区块：标签 + 文件名 + 操作按钮 */
@@ -685,9 +714,10 @@ onMounted(async () => {
 
 .comment-count {
   font-size: var(--text-xs);
-  color: var(--text-secondary);
-  background: var(--bg-hover);
-  padding: var(--space-1) var(--space-2);
+  font-weight: var(--font-semibold);
+  color: var(--accent);
+  background: rgba(74, 107, 255, 0.1);
+  padding: 2px var(--space-2);
   border-radius: var(--radius-full);
 }
 
@@ -706,13 +736,14 @@ onMounted(async () => {
   padding: var(--space-5);
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  background: var(--bg-deep);
-  border-radius: var(--radius-sm);
+  background: rgba(244, 247, 255, 0.85);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius);
   margin-bottom: var(--space-5);
 }
 
 .comment-list {
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px dashed var(--border-default);
 }
 
 .comment-item {

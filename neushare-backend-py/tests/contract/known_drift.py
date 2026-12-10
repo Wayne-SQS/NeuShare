@@ -14,7 +14,10 @@
 from __future__ import annotations
 
 # V5 起新增的资源元数据字段（golden 的 Java VO 里不存在）
-V5_EXTRA_FIELDS = frozenset({"courseName", "teacher", "schoolYear", "term", "relevance"})
+# allowAiParse：V10（2026-12）新增的「发布者授权 AI 解析」标记，同属有意演进
+V5_EXTRA_FIELDS = frozenset(
+    {"courseName", "teacher", "schoolYear", "term", "relevance", "allowAiParse"}
+)
 
 # 带时间语义、跨天必然漂移的响应字段（末级字段名）
 TIME_DEPENDENT_PATHS = frozenset({"recentUploads"})

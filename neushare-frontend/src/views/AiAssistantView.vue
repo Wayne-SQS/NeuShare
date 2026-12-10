@@ -119,12 +119,102 @@
                   >
                     <div class="source-head">
                       <el-icon class="source-icon"><Document /></el-icon>
+                      <span class="source-ref">{{ s.ref || i + 1 }}</span>
                       <span class="source-title">{{ s.title || s.file_name || '学习笔记' }}</span>
                       <el-icon v-if="s.resource_id" class="source-arrow"><ArrowRight /></el-icon>
                     </div>
                     <div v-if="s.snippet" class="source-snippet">{{ s.snippet }}</div>
                   </div>
                 </div>
+              </div>
+
+              <!-- 辅助学习卡片：与悬浮窗共用同一套 SSE 契约 -->
+              <div v-if="m.quiz" class="attach-block study-block">
+                <div class="attach-title"><el-icon><EditPen /></el-icon> 自测题 · 先想再看答案</div>
+                <div v-if="!m.quiz.items || !m.quiz.items.length" class="study-empty">
+                  {{ m.quiz.notice || '站内暂无可用资料' }}
+                </div>
+                <div v-for="item in m.quiz.items" :key="item.id" class="quiz-item">
+                  <div class="quiz-q"><span class="quiz-no">{{ item.id }}</span>{{ item.question }}</div>
+                  <button
+                    v-if="!isRevealed(idx, item.id)"
+                    class="quiz-btn"
+                    type="button"
+                    @click="reveal(idx, item.id)"
+                  >查看答案</button>
+                  <div v-else class="quiz-answer">
+                    <div class="quiz-a"><strong>答案</strong> {{ item.answer }}</div>
+                    <div v-if="item.explanation" class="quiz-explain">原文：{{ item.explanation }}</div>
+                    <div v-if="item.hint" class="quiz-hint">{{ item.hint }}</div>
+                    <div class="quiz-actions">
+                      <button
+                        class="quiz-rate ok"
+                        type="button"
+                        :disabled="feedbackState[keyOf(idx, item.id)] === 'ok'"
+                        @click="rate(idx, item, m.quiz.topic, true)"
+                      >会了</button>
+                      <button
+                        class="quiz-rate no"
+                        type="button"
+                        :disabled="feedbackState[keyOf(idx, item.id)] === 'ok'"
+                        @click="rate(idx, item, m.quiz.topic, false)"
+                      >没会，记下来</button>
+                      <span v-if="feedbackState[keyOf(idx, item.id)] === 'ok'" class="quiz-saved">已记入学习进度</span>
+                      <span v-else-if="feedbackState[keyOf(idx, item.id)] === 'fail'" class="quiz-failed">记录失败，可重试</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="m.studyPlan && m.studyPlan.schedule" class="attach-block study-block">
+                <div class="attach-title">
+                  <el-icon><Calendar /></el-icon>
+                  {{ m.studyPlan.days }} 天学习计划 · {{ m.studyPlan.topic }}
+                </div>
+                <div v-for="d in m.studyPlan.schedule" :key="d.day" class="plan-day">
+                  <div class="plan-head">
+                    <span class="plan-day-no">D{{ d.day }}</span>
+                    <span class="plan-phase">{{ d.phase }}</span>
+                    <span class="plan-goal">{{ d.goal }}</span>
+                  </div>
+                  <ul class="plan-tasks">
+                    <li v-for="(t, ti) in d.tasks" :key="ti">{{ t }}</li>
+                  </ul>
+                  <div v-if="d.review_days && d.review_days.length" class="plan-review">
+                    回顾 D{{ d.review_days.join(' / D') }}
+                  </div>
+                  <div class="plan-check">{{ d.checkpoint }}</div>
+                </div>
+                <div v-if="m.studyPlan.resources && m.studyPlan.resources.length" class="plan-res">
+                  站内配套：
+                  <a
+                    v-for="r in m.studyPlan.resources"
+                    :key="r.resource_id"
+                    class="plan-res-link"
+                    @click="goResource(r.resource_id)"
+                  >#{{ r.resource_id }} {{ r.title }}</a>
+                </div>
+                <div v-else class="study-empty">站内暂未找到配套资料（计划不含虚构资源）</div>
+              </div>
+
+              <div v-if="m.outline && m.outline.sections && m.outline.sections.length" class="attach-block study-block">
+                <div class="attach-title"><el-icon><Collection /></el-icon> 知识大纲 · {{ m.outline.topic }}</div>
+                <div v-for="(sec, si) in m.outline.sections" :key="si" class="outline-sec">
+                  <div class="outline-title">{{ sec.title }}</div>
+                  <div v-for="(p, pi) in sec.points" :key="pi" class="outline-point">
+                    · {{ p.text }}<span v-if="p.ref" class="ref-inline">[{{ p.ref }}]</span>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="m.suggestions && m.suggestions.length && !streaming" class="suggest-row">
+                <button
+                  v-for="(s, si) in m.suggestions"
+                  :key="si"
+                  class="suggest-chip"
+                  type="button"
+                  @click="send(s)"
+                >{{ s }}</button>
               </div>
 
               <!-- 推荐资源 -->
@@ -159,39 +249,39 @@
                     </div>
                   </div>
                 </div>
+              </div>
 
-                <!-- 联网来源：与站内来源分渠道展示 -->
-                <div v-if="m.webSources && m.webSources.length" class="attach-block">
-                  <div class="attach-title">
-                    <el-icon><Link /></el-icon> 联网来源
-                  </div>
-                  <div class="source-list">
-                    <a
-                      v-for="(w, i) in m.webSources"
-                      :key="i"
-                      class="source-item clickable"
-                      :href="w.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <div class="source-head">
-                        <el-icon class="source-icon"><Link /></el-icon>
-                        <span class="source-title">{{ w.title || w.url }}</span>
-                        <el-icon class="source-arrow"><TopRight /></el-icon>
-                      </div>
-                    </a>
-                  </div>
+              <!-- 联网来源：与站内来源分渠道展示（必须独立于「推荐资料」条件，否则无资源时连降级提示都不显示） -->
+              <div v-if="m.webSources && m.webSources.length" class="attach-block">
+                <div class="attach-title">
+                  <el-icon><Link /></el-icon> 联网来源
                 </div>
-
-                <div v-if="m.notice" class="msg-notice">⚠ {{ m.notice }}</div>
-
-                <div v-if="m.reasoning" class="reasoning-block">
-                  <div class="reasoning-head" @click="toggleReasoning(idx)">
-                    <el-icon><CaretRight /></el-icon>
-                    <span>思考过程</span>
-                  </div>
-                  <pre v-show="expandedReasoning[idx]" class="reasoning-text">{{ m.reasoning }}</pre>
+                <div class="source-list">
+                  <a
+                    v-for="(w, i) in m.webSources"
+                    :key="i"
+                    class="source-item clickable"
+                    :href="w.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <div class="source-head">
+                      <el-icon class="source-icon"><Link /></el-icon>
+                      <span class="source-title">{{ w.title || w.url }}</span>
+                      <el-icon class="source-arrow"><TopRight /></el-icon>
+                    </div>
+                  </a>
                 </div>
+              </div>
+
+              <div v-if="m.notice" class="msg-notice">⚠ {{ m.notice }}</div>
+
+              <div v-if="m.reasoning" class="reasoning-block">
+                <div class="reasoning-head" @click="toggleReasoning(idx)">
+                  <el-icon><CaretRight /></el-icon>
+                  <span>思考过程</span>
+                </div>
+                <pre v-show="expandedReasoning[idx]" class="reasoning-text">{{ m.reasoning }}</pre>
               </div>
             </div>
           </div>
@@ -274,7 +364,8 @@ import {
   createConversation,
   getMessages,
   deleteConversation,
-  chatStream
+  chatStream,
+  sendStudyFeedback
 } from '@/api/ai'
 import { getResourceDetail } from '@/api/resource'
 import { filterCommands, parseCommand } from '@/utils/aiCommands'
@@ -302,6 +393,41 @@ const lastStats = ref(null)
 const notice = ref('')
 const expandedReasoning = ref({})
 
+// ---------- 学习卡片交互（与悬浮窗同一套状态口径） ----------
+const revealed = ref({})
+const feedbackState = ref({})
+function keyOf(msgIdx, itemId) {
+  return `${msgIdx}:${itemId}`
+}
+function isRevealed(msgIdx, itemId) {
+  return !!revealed.value[keyOf(msgIdx, itemId)]
+}
+function reveal(msgIdx, itemId) {
+  revealed.value = { ...revealed.value, [keyOf(msgIdx, itemId)]: true }
+}
+async function rate(msgIdx, item, topic, mastered) {
+  let ok = false
+  try {
+    const res = await sendStudyFeedback({
+      topic: topic || '该知识点',
+      item_id: item.id,
+      mastered,
+      conversation_id: currentId.value || undefined
+    })
+    ok = !!(res && res.saved)
+  } catch (e) {
+    ok = false
+  }
+  feedbackState.value = {
+    ...feedbackState.value,
+    [keyOf(msgIdx, item.id)]: ok ? 'ok' : 'fail'
+  }
+}
+watch(currentId, () => {
+  revealed.value = {}
+  feedbackState.value = {}
+})
+
 const statsText = computed(() => {
   const s = lastStats.value
   if (!s) return ''
@@ -315,6 +441,8 @@ const statsText = computed(() => {
     parts.push(`本次 ${s.input_tokens}→${s.output_tokens} tok`)
   }
   if (s.reasoning_effort && s.thinking) parts.push(`思考 ${s.reasoning_effort}`)
+  // 本轮路由分支（后端 stats.route_label）：让用户知道这轮走的是哪条路径
+  if (s.route_label) parts.push(`分支 ${s.route_label}`)
   return parts.join(' · ')
 })
 
@@ -423,7 +551,9 @@ const exampleQuestions = [
   '伴随矩阵的秩有什么性质？',
   '操作系统常见的进程调度算法有哪些？',
   '帮我推荐线性代数的学习资源',
-  '考研 408 计算机学科该怎么复习？'
+  '/出题 测一下进程调度',
+  '/计划 考研 408 复习 14 天',
+  '/梳理 线性代数的知识框架'
 ]
 
 function formatTime(s) {
@@ -441,6 +571,8 @@ function renderContent(text) {
     .replace(/>/g, '&gt;')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
+    // [1] / [2] 是站内引用编号，与「引用来源」卡片一一对应
+    .replace(/\[(\d{1,2})\]/g, '<span class="ref-badge">$1</span>')
 }
 
 function goResource(id) {
@@ -485,11 +617,15 @@ async function selectConversation(id) {
       content: m.content || '',
       sources: m.sources ? parseJson(m.sources) : [],
       resources: m.resources ? parseJson(m.resources) : [],
-      // 历史消息不落 web_sources / stats（表里没存），给默认值保持渲染一致
+      // 历史消息不落 web_sources / stats / 学习卡片（表里没存），给默认值保持渲染一致
       webSources: [],
       reasoning: '',
       notice: '',
-      stats: null
+      stats: null,
+      quiz: null,
+      studyPlan: null,
+      outline: null,
+      suggestions: []
     }))
     jumpToBottom()
   } catch (e) {
@@ -573,7 +709,11 @@ async function send(text, options = {}) {
     webSources: [],
     reasoning: '',
     notice: '',
-    stats: null
+    stats: null,
+    quiz: null,
+    studyPlan: null,
+    outline: null,
+    suggestions: []
   }
   const isCompact = options.command === 'compact'
   if (!isCompact) messages.value.push(userMsg, aiMsg)
@@ -614,6 +754,22 @@ async function send(text, options = {}) {
       },
       onResources: (res) => {
         aiMsg.resources = res || []
+        autoScroll()
+      },
+      onQuiz: (quiz) => {
+        aiMsg.quiz = quiz || null
+        autoScroll()
+      },
+      onStudyPlan: (plan) => {
+        aiMsg.studyPlan = plan || null
+        autoScroll()
+      },
+      onOutline: (outline) => {
+        aiMsg.outline = outline || null
+        autoScroll()
+      },
+      onSuggestions: (items) => {
+        aiMsg.suggestions = items || []
         autoScroll()
       },
       onError: (msg) => {
@@ -690,7 +846,7 @@ onMounted(async () => {
 .ai-page {
   height: calc(100vh - var(--header-height));
   display: flex;
-  background: var(--bg-deep);
+  background: transparent;
   overflow: hidden;
 }
 
@@ -698,8 +854,10 @@ onMounted(async () => {
 .ai-sidebar {
   width: 260px;
   flex-shrink: 0;
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border-default);
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-right: 1px solid rgba(255, 255, 255, 0.7);
   display: flex;
   flex-direction: column;
 }
@@ -938,7 +1096,7 @@ onMounted(async () => {
   height: 56px;
   margin: 0 auto var(--space-4);
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--gradient-brand);
   color: #fff;
   display: flex;
   align-items: center;
@@ -1017,7 +1175,7 @@ onMounted(async () => {
 }
 
 .avatar-ai {
-  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  background: var(--gradient-brand);
   color: #fff;
 }
 
@@ -1414,16 +1572,19 @@ onMounted(async () => {
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-lg);
   padding: var(--space-2);
+  box-shadow: 0 10px 30px rgba(41, 58, 130, 0.1);
   transition: var(--transition-fast);
 }
 
 .composer-inner:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--border-accent);
+  border-color: rgba(74, 107, 255, 0.45);
+  box-shadow: 0 0 0 4px rgba(74, 107, 255, 0.1), 0 10px 30px rgba(41, 58, 130, 0.1);
 }
 
 .composer-input {
@@ -1534,5 +1695,203 @@ onMounted(async () => {
   .composer {
     padding: var(--space-2) var(--space-3) var(--space-3);
   }
+}
+
+/* ---------- 辅助学习卡片（与悬浮窗同一套视觉） ---------- */
+.study-block {
+  border-top: 1px dashed rgba(127, 127, 127, 0.25);
+  padding-top: 8px;
+}
+.study-empty {
+  font-size: 12px;
+  opacity: 0.72;
+  line-height: 1.6;
+}
+.quiz-item {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(127, 127, 127, 0.18);
+  border-radius: 10px;
+  background: rgba(127, 127, 127, 0.06);
+}
+.quiz-q {
+  font-size: 13px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.quiz-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  font-size: 11px;
+  background: var(--el-color-primary, #4a6bff);
+  color: #fff;
+}
+.quiz-btn,
+.quiz-rate {
+  margin-top: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.quiz-btn:hover,
+.quiz-rate:hover:not(:disabled) {
+  border-color: var(--el-color-primary, #4a6bff);
+}
+.quiz-rate {
+  margin-right: 6px;
+}
+.quiz-rate.ok:hover:not(:disabled) {
+  color: #2e9e5b;
+  border-color: #2e9e5b;
+}
+.quiz-rate.no:hover:not(:disabled) {
+  color: #d97706;
+  border-color: #d97706;
+}
+.quiz-rate:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.quiz-answer {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.quiz-a strong {
+  color: var(--el-color-primary, #4a6bff);
+}
+.quiz-explain,
+.quiz-hint {
+  margin-top: 4px;
+  opacity: 0.72;
+  word-break: break-word;
+}
+.quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.quiz-saved {
+  font-size: 11px;
+  color: #2e9e5b;
+}
+.quiz-failed {
+  font-size: 11px;
+  color: #d97706;
+}
+.plan-day {
+  padding: 8px 0;
+  border-bottom: 1px dashed rgba(127, 127, 127, 0.2);
+}
+.plan-day:last-of-type {
+  border-bottom: none;
+}
+.plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.plan-day-no {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--el-color-primary, #4a6bff);
+  color: #fff;
+  font-weight: 600;
+}
+.plan-phase {
+  font-weight: 600;
+}
+.plan-goal {
+  opacity: 0.78;
+}
+.plan-tasks {
+  margin: 5px 0 3px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.plan-review,
+.plan-check {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.plan-res {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.plan-res-link {
+  margin-right: 8px;
+  color: var(--el-color-primary, #4a6bff);
+  cursor: pointer;
+}
+.outline-sec {
+  margin-bottom: 8px;
+}
+.outline-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.outline-point {
+  padding-left: 8px;
+  font-size: 12px;
+  line-height: 1.7;
+  opacity: 0.85;
+}
+.ref-inline,
+.source-ref {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--el-color-primary, #4a6bff);
+}
+.source-ref {
+  margin: 0 6px 0 2px;
+  padding: 0 5px;
+  border: 1px solid var(--el-color-primary, #4a6bff);
+  border-radius: 6px;
+}
+/* v-html 生成的内容没有 scoped 属性，必须走 :deep */
+.msg-content :deep(.ref-badge) {
+  display: inline-block;
+  min-width: 14px;
+  margin: 0 2px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--el-color-primary, #4a6bff);
+  border: 1px solid var(--el-color-primary, #4a6bff);
+}
+.suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(127, 127, 127, 0.25);
+}
+.suggest-chip {
+  padding: 4px 10px;
+  font-size: 12px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.suggest-chip:hover {
+  border-color: var(--el-color-primary, #4a6bff);
+  color: var(--el-color-primary, #4a6bff);
 }
 </style>

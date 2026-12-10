@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.utils.paging import page_window
 from app.core.exceptions import BusinessException
 from app.services import notification_service
-from app.utils.common import fmt_dt, file_exists
+from app.utils.common import fmt_dt, file_exists, to_json_list
 from app.utils.tx import retry_on_deadlock
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ _UPLOAD_CHUNK = 1024 * 1024
 
 _SELECT_COLS = (
     "r.id, r.title, r.category_id, c.name AS category_name, r.type, r.content_url, "
-    "r.description, r.cover_url, r.source, r.tags, r.upload_user_id, r.status, "
+    "r.description, r.cover_url, r.source, r.tags, r.upload_user_id, r.status, r.allow_ai_parse, "
     "r.view_count, r.like_count, r.favorite_count, r.create_time, r.update_time, "
     "r.course_name, r.teacher, r.school_year, r.term, "
     "u.username AS upload_username, u.nickname AS upload_nickname, u.avatar_url AS upload_avatar"
@@ -57,6 +57,9 @@ def to_resource_vo(row: dict, favorite_time=None) -> dict:
         "tags": row.get("tags"),
         "uploadUserId": row["upload_user_id"],
         "status": row["status"],
+        # 发布者是否授权 AI 解析这份资料的正文（0/1）。前端据此回显勾选框；
+        # AI 服务只认这一列，未授权时正文整份不进知识库。
+        "allowAiParse": int(row.get("allow_ai_parse") or 0),
         "viewCount": row["view_count"],
         "likeCount": row["like_count"],
         "favoriteCount": row["favorite_count"],
@@ -226,10 +229,22 @@ def _safe_delete_physical(content_url):
 
 
 def _norm_tags(val):
-    if val is None or isinstance(val, str):
-        return val
-    import json
-    return json.dumps(val, ensure_ascii=False)
+    """标签列是 JSON：逗号串 / JSON 串 / list 都要能写进去（见 utils.common.to_json_list）。"""
+    return to_json_list(val)
+
+
+def _as_flag(val) -> int:
+    """授权开关归一化成 0/1。
+
+    三种来源都要吃得下：FormData 传上来是字符串（"1" / "true"），
+    编辑接口传的是 JSON 数字或布尔，老客户端可能干脆不传（None → 0）。
+    宁可判成「未授权」，也不要把不确定的值当成授权。
+    """
+    if isinstance(val, bool):
+        return 1 if val else 0
+    if isinstance(val, (int, float)):
+        return 1 if int(val) == 1 else 0
+    return 1 if str(val or "").strip().lower() in {"1", "true", "yes", "on"} else 0
 
 
 async def create(db, user_id, dto):
@@ -239,12 +254,18 @@ async def create(db, user_id, dto):
     rtype = dto.get("type") or "document"
     await db.execute(text(
         "INSERT INTO resource (title, category_id, type, content_url, description, cover_url, source, tags, "
-        "upload_user_id, status, view_count, like_count, favorite_count, create_time, update_time) "
-        "VALUES (:title, :cid, :type, :curl, :desc_, :cover, :source, :tags, :uid, 0, 0, 0, 0, NOW(), NOW())"
+        "course_name, teacher, school_year, term, "
+        "upload_user_id, status, allow_ai_parse, view_count, like_count, favorite_count, create_time, update_time) "
+        "VALUES (:title, :cid, :type, :curl, :desc_, :cover, :source, :tags, "
+        ":course_name, :teacher, :school_year, :term, :uid, 0, :allow, 0, 0, 0, NOW(), NOW())"
     ), {
         "title": dto.get("title"), "cid": dto.get("categoryId"), "type": rtype, "curl": content_url,
         "desc_": dto.get("description"), "cover": dto.get("coverUrl"), "source": dto.get("source"),
-        "tags": _norm_tags(dto.get("tags")), "uid": user_id,
+        "tags": _norm_tags(dto.get("tags")),
+        "course_name": dto.get("courseName") or None, "teacher": dto.get("teacher") or None,
+        "school_year": dto.get("schoolYear") or None, "term": dto.get("term") or None,
+        "uid": user_id,
+        "allow": _as_flag(dto.get("allowAiParse")),
     })
     await db.execute(text("UPDATE user SET resource_count = resource_count + 1 WHERE id = :id"), {"id": user_id})
     await db.commit()
@@ -263,11 +284,17 @@ async def update(db, user_id, role, dto):
         ("title", "title"), ("categoryId", "category_id"), ("type", "type"),
         ("contentUrl", "content_url"), ("description", "description"),
         ("coverUrl", "cover_url"), ("source", "source"), ("tags", "tags"),
+        ("allowAiParse", "allow_ai_parse"),
     ]
     sets, params = [], {"id": rid}
     for key, col in field_map:
         if dto.get(key) is not None:
-            val = _norm_tags(dto[key]) if key == "tags" else dto[key]
+            if key == "tags":
+                val = _norm_tags(dto[key])
+            elif key == "allowAiParse":
+                val = _as_flag(dto[key])
+            else:
+                val = dto[key]
             sets.append(f"{col} = :{key}")
             params[key] = val
     if role != "admin":
@@ -418,9 +445,4 @@ async def audit(db, id_, status, reject_reason, admin_user_id):
 
     title = "资源审核通过" if status == 1 else "资源已被驳回"
     if status == 1:
-        content = f"您上传的资源「{r['title']}」已通过审核，现已公开发布。"
-    else:
-        content = f"您上传的资源「{r['title']}」已被驳回"
-        content += f"，原因：{reject_reason}" if reject_reason else "。"
-    await notification_service.send(db, r["upload_user_id"], "audit", id_, admin_user_id, title, content)
-    await db.commit()
+        content = f"您上传的资源「{r['title']}」已通过审核，现已公开�

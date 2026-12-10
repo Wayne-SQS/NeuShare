@@ -109,6 +109,16 @@ services:
       # 会话/中断落盘：重启后仍能恢复未决 interrupt（resume 不再 409）
       CHECKPOINT_BACKEND: sqlite
       CHECKPOINT_SQLITE_PATH: /app/data/agent_checkpoints.sqlite
+      # 课件解析（MinerU 云端，2026-12）。
+      # 「进不进知识库」由发布者逐份勾选（resource.allow_ai_parse），这里只控制云端总闸：
+      # 关掉后已授权的资料仍会用本地 pypdf/OCR 入库，只是不把文件传给第三方。
+      MINERU_ALLOW_REMOTE: ${MINERU_ALLOW_REMOTE:-false}
+      MINERU_TOKEN: ${MINERU_TOKEN:-}
+      MINERU_MODEL: ${MINERU_MODEL:-vlm}
+      MINERU_MAX_PAGES: ${MINERU_MAX_PAGES:-60}
+      MINERU_OCR: ${MINERU_OCR:-true}
+      # 解析缓存必须持久化：否则每次重建索引都要重新上传、重新付费
+      PARSE_CACHE_DIR: /app/parse_cache
       # 模型已缓存，离线启动避免卡在 HuggingFace 重试
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
@@ -119,6 +129,7 @@ services:
       - uploads-data:/app/uploads
       - vectorstore-data:/app/vectorstore
       - checkpoint-data:/app/data
+      - parse-cache-data:/app/parse_cache
     depends_on:
       backend:
         condition: service_healthy
@@ -152,4 +163,5 @@ volumes:
   uploads-data:
   vectorstore-data:
   checkpoint-data:
+  parse-cache-data:
   redis-data:

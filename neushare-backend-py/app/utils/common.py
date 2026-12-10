@@ -3,6 +3,7 @@
 The datetime wire format is frozen by the API contract the Vue and HarmonyOS
 clients already parse (``yyyy-MM-ddTHH:mm:ss``); changing it breaks both clients.
 """
+import json
 import re
 from datetime import datetime
 from typing import Optional
@@ -10,6 +11,7 @@ from typing import Optional
 from app.core.config import settings
 
 _CAMEL_RE = re.compile(r"_([a-z])")
+_TAG_SPLIT_RE = re.compile(r"[,，、;；\s]+")
 
 
 def fmt_dt(dt: Optional[datetime]) -> Optional[str]:
@@ -51,3 +53,45 @@ def to_entity_dict(row: dict) -> dict:
     for k, v in row.items():
         out[camelize(k)] = fmt_dt(v) if isinstance(v, datetime) else v
     return out
+
+
+def to_json_list(value) -> Optional[str]:
+    """Normalize a list-ish field (``tags`` / ``imageUrls``) into a JSON array string.
+
+    ``resource.tags`` / ``post.tags`` are MySQL JSON columns. Writing a plain
+    comma-separated string into them raises 3140 "Invalid JSON text" — in the
+    2026-12 live run that made every "teacher uploads a resource with tags"
+    request fail with HTTP 500. Accept all three shapes clients actually send:
+
+      * ``'["操作系统", "进程"]'``  → parsed and re-dumped (deduped)
+      * ``'操作系统,进程,线程'``    → split on , ， 、 ; whitespace
+      * ``['操作系统', '进程']``     → dumped directly
+    """
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple, set)):
+        return _dump_unique([str(x) for x in value])
+
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        parsed = None
+    if isinstance(parsed, list):
+        return _dump_unique([str(x) for x in parsed])
+    if isinstance(parsed, str):
+        text = parsed
+    return _dump_unique(_TAG_SPLIT_RE.split(text))
+
+
+def _dump_unique(raw_items) -> Optional[str]:
+    seen: set[str] = set()
+    items = []
+    for item in raw_items:
+        item = str(item).strip()
+        if item and item not in seen:
+            seen.add(item)
+            items.append(item)
+    return json.dumps(items, ensure_ascii=False) if items else None

@@ -1,12 +1,15 @@
 <template>
   <div :class="['skeleton-card', `skeleton-card--${variant}`]" aria-busy="true" aria-live="polite">
     <template v-if="variant === 'card'">
-      <div class="skeleton skeleton-line skeleton-line--sm tag"></div>
-      <div class="skeleton skeleton-line title"></div>
-      <div v-for="row in rows" :key="`card-${row}`" class="skeleton skeleton-line text"></div>
-      <div class="skeleton-card__footer">
-        <div class="skeleton skeleton-line skeleton-line--sm footer-left"></div>
-        <div class="skeleton skeleton-line skeleton-line--sm footer-right"></div>
+      <div class="skeleton cover"></div>
+      <div class="skeleton-card__content">
+        <div class="skeleton skeleton-line skeleton-line--sm tag"></div>
+        <div class="skeleton skeleton-line title"></div>
+        <div v-for="row in rows" :key="`card-${row}`" class="skeleton skeleton-line text"></div>
+        <div class="skeleton-card__footer">
+          <div class="skeleton skeleton-line skeleton-line--sm footer-left"></div>
+          <div class="skeleton skeleton-line skeleton-line--sm footer-right"></div>
+        </div>
       </div>
     </template>
 
@@ -43,10 +46,27 @@ defineProps({
 
 <style scoped>
 .skeleton-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-lg);
   padding: var(--space-5);
+  box-shadow: var(--glass-shadow);
+}
+
+.skeleton-card--card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.skeleton-card__content {
+  padding: var(--space-5);
+}
+
+.cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+  margin-bottom: var(--space-4);
 }
 
 .skeleton-card--detail {

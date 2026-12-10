@@ -9,10 +9,17 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# faiss / 部分依赖无预编译 wheel 时需要编译工具链
+# faiss / 部分依赖无预编译 wheel 时需要编译工具链；curl 给下面的 MinerU CLI 用
 RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential \
+ && apt-get install -y --no-install-recommends build-essential curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+
+# MinerU 云端解析 CLI（7.5 MB Go 单二进制，2026-12）。
+# 只有 MINERU_ALLOW_REMOTE=true 且上传者授权时才会被调用，默认完全不参与主链路。
+# 下载失败**不算构建失败**：没有这份二进制时会自动降级回本地 pypdf / OCR。
+RUN sh -c 'curl -fsSL --max-time 180 https://cdn-mineru.openxlab.org.cn/open-api-cli/install.sh | sh' \
+ && ln -sf /root/.mineru/bin/mineru-open-api /usr/local/bin/mineru-open-api \
+ || echo "[warn] MinerU CLI 未安装，课件解析将退回本地实现"
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt

@@ -275,28 +275,36 @@ watch(
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  padding: var(--space-4);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-lg);
   margin-bottom: var(--space-6);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
-.toolbar__select {
-  width: 168px;
+.toolbar :deep(.toolbar__select) {
+  width: 160px;
 }
 
-.toolbar__input {
-  flex: 1;
+.toolbar :deep(.toolbar__input) {
+  order: -1;
+  flex: 1 1 100%;
   min-width: 200px;
-  max-width: 360px;
+  max-width: none;
 }
 
 .toolbar__count {
   margin-left: auto;
   font-size: var(--text-xs);
+  font-weight: var(--font-medium);
   color: var(--text-secondary);
   white-space: nowrap;
+  padding: var(--space-1) var(--space-3);
+  background: rgba(74, 107, 255, 0.07);
+  border-radius: var(--radius-full);
 }
 
 .pagination {
@@ -306,9 +314,12 @@ watch(
 }
 
 .state-panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 @media (max-width: 767px) {
